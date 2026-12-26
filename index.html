@@ -1291,7 +1291,7 @@ function renderSetup() {
         <button class="chip" data-pick="0" aria-pressed="${!S.pick}">抽選の順</button>
         <button class="chip" data-pick="1" aria-pressed="${!!S.pick}">運営が選ぶ</button></div>
       <p class="hint">最低入札額は、抽選のたびに武器ごとに「下限〜上限」の範囲で刻み幅単位のランダムな額になります（武器リストで固定額を入れた武器はその額）。</p>
-      <div class="ctrl"><a class="btn sm" href="${esc(location.href.split("#")[0])}#leader-sample" target="leaderSample" data-pop>この設定のリーダー画面を見る</a><span class="hint">リーダーに見せる使い方ガイドの文章は、この設定から自動で作られます。</span></div>
+      <div class="ctrl"><a class="btn sm" href="${esc(location.href.split("#")[0])}#leader-sample" target="_blank" rel="noopener" data-sample>この設定のリーダー画面を見る</a><span class="hint">リーダーに見せる使い方ガイドの文章は、この設定から自動で作られます。</span></div>
       ${cfgErr ? `<p class="error">${esc(cfgErr)}</p>` : ""}
     </section>
   </div>
@@ -2526,7 +2526,7 @@ function shareRender() {
     <header><b>リーダー画面を共有</b><button class="btn sm" data-shclose>閉じる</button></header>
     <div class="body">${main}
       <div class="shsample"><h3>リーダー画面のサンプル</h3><p class="hint">いまの「準備」の設定で、説明文・見た目・操作を試せます。相手チームは自動で入札します。本番のオークションには影響しません。</p>
-        <a class="btn sm" href="${esc(location.href.split("#")[0])}#leader-sample" target="leaderSample" data-pop>サンプルを開く</a></div></div></aside>`;
+        <a class="btn sm" href="${esc(location.href.split("#")[0])}#leader-sample" target="_blank" rel="noopener" data-sample>サンプルを開く</a></div></div></aside>`;
   d.querySelectorAll("[data-shclose]").forEach(b => b.onclick = () => shareSet(false));
   const flash = m => { const t = $("copyMsg"); if (t) { t.textContent = m; clearTimeout(flash.t); flash.t = setTimeout(() => t.textContent = "", 1800) } };
   const copy = (s, m) => copyText(s).then(() => flash(m), () => flash("コピーできませんでした"));
