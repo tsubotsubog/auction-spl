@@ -171,10 +171,6 @@
   details.box[open] > summary::before { content: "▾" }
   details.box > summary small { font-weight: 700; color: var(--fg-3); font-size: 12.5px }
   details.box > .in { padding-bottom: 18px; display: grid; gap: 12px }
-  .urls { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
-  .urls li { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0,1fr) auto; gap: 8px; align-items: center }
-  .urls .tn { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-size: 14px; min-width: 0 }
-  .urls input { font-size: 12.5px }
   .proxy { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
   .proxy input { width: 110px }
   .conn { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: var(--fg-2) }
@@ -255,6 +251,31 @@
   @media (max-width: 860px) { .setup-grid, .board { grid-template-columns: minmax(0,1fr) } .head-actions { margin-left: 0 } .urls li { grid-template-columns: minmax(0,1fr) auto } .urls .tn { grid-column: 1 / -1 } }
   @media (max-width: 520px) { .lot-w { grid-template-columns: 76px minmax(0,1fr) } .lot-w .big { width: 76px; height: 76px } .lv-bar { top: 0 } .site-head { position: static } }
 
+  /* 運営パスワード */
+  body.locked > header, body.locked > main { display: none }
+  #opLock { min-height: 100vh; display: grid; place-items: center; padding: 20px }
+  #opLock form { width: min(420px, 100%); border-top: 4px solid var(--accent); gap: 14px }
+  #opLock small { color: var(--fg-3); font-weight: 700 } #opLock h2 { font-size: 26px } #opLock p { margin: 0 } #opLock ol { margin: 0; padding-left: 20px }
+  #opLock input { font-size: 18px; padding: 10px 12px }
+  #opMsg:empty { display: none }
+  /* リーダー画面の共有 */
+  .demobar { background: var(--kin); color: #1b1f24; text-align: center; font-size: 13px; font-weight: 800; padding: 6px 12px }
+  .sharecall { border: 2px solid var(--kin); margin-bottom: 14px }
+  #shDrawer { position: fixed; inset: 0; z-index: 60; visibility: hidden; transition: visibility 0s .2s }
+  #shDrawer.open { visibility: visible; transition: none }
+  #shDrawer .scrim { position: absolute; inset: 0; background: rgba(20,24,30,.45); opacity: 0; transition: opacity .2s }
+  #shDrawer.open .scrim { opacity: 1 }
+  #shDrawer aside { position: absolute; top: 0; right: 0; bottom: 0; width: min(480px, 100%); background: var(--bg); display: flex; flex-direction: column; transform: translateX(100%); transition: transform .2s ease-out }
+  #shDrawer.open aside { transform: none }
+  #shDrawer header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; background: #fff; border-bottom: 1px solid var(--line); border-top: 4px solid var(--accent) }
+  #shDrawer header b { font-size: 18px }
+  #shDrawer .body { padding: 18px; overflow: auto; display: grid; gap: 14px; align-content: start }
+  #shDrawer .body p { margin: 0 }
+  .shlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px }
+  .shlist li { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px }
+  .shlist .tn { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 16px } .shlist .tn small { font-size: 12px; color: var(--fg-3) }
+  .shlist input { font-size: 12.5px } .shact { display: flex; gap: 6px }
+  .shsample { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 8px; justify-items: start } .shsample h3 { font-size: 15px }
   /* リーダー用ガイド */
   .lv-help { margin-left: auto; font: inherit; font-size: 12.5px; font-weight: 800; padding: 3px 12px; border-radius: 999px; border: 0; background: rgba(255,255,255,.9); color: var(--fg); cursor: pointer }
   .lv-bar b { margin-right: 0 }
@@ -907,7 +928,7 @@ if (typeof module !== "undefined") module.exports.MT = MT;
 </script>
 <script>
 /* ▼ スプレッドシート「オークションスプラトゥーン」の Apps Script（ウェブアプリ）の URL（…/exec）。空欄のときは準備画面で入力できます */
-const API_URL = "";
+const API_URL = "https://script.google.com/macros/s/AKfycbzauuWNv8gjUNHcCsSdXs4f3qLonZdGEGdKs5nArCroENm6k9iskuvIFDv0LvcbWEibjQ/exec";
 /* ▲ */
 
 const IMG = window.WDATA.img;
@@ -940,8 +961,9 @@ function kit(src, label) { return src ? `<img class="kit" src="${src}" alt="${es
 /* ---------- 画面の種類 ---------- */
 // #leader=合言葉 … リーダー用（自分のチームだけ入札できる）  #view … 観客・配信用（見るだけ）  それ以外 … 運営用
 const HASH = new URLSearchParams(location.hash.replace(/^#/, ""));
-let MODE = HASH.has("leader") ? "leader" : HASH.has("view") ? "watch" : "admin";
-let TOKEN = HASH.get("leader") || "";
+const DEMO = HASH.has("leader-sample");   // リーダー画面のサンプル
+let MODE = DEMO || HASH.has("leader") ? "leader" : HASH.has("view") ? "watch" : "admin";
+let TOKEN = DEMO ? "sample" : HASH.get("leader") || "";
 const WATCH_FINAL = HASH.has("final");
 let API = API_URL || HASH.get("api") || "";
 
@@ -950,11 +972,11 @@ const DEF = {
   tab: "setup",
   setup: {
     teamCount: 4, teams: [], budget: 5000, inc: 10, minLo: 50, minHi: 300, maxItems: 4, onePer: false, noTimer: false, reserve: true,
-    openSec: 20, extSec: 10, unsold: "back", pick: false, excl: [], wlist: null, sheetAt: "", api: "", pw: ""
+    openSec: 20, extSec: 10, unsold: "back", pick: false, excl: [], wlist: null, sheetAt: "", api: ""
   },
   run: null       // { mode: "remote"|"local", k, sid, tokens, s(ローカル進行のときの状態) }
 };
-let A = load();
+let A = load(); delete A.setup.pw;
 function load() {
   try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v && v.setup) return { ...DEF, ...v, setup: { ...DEF.setup, ...v.setup } } } catch (e) { }
   return JSON.parse(JSON.stringify(DEF));
@@ -967,6 +989,7 @@ if (A.setup.wlist) addWeapons(A.setup.wlist);
 let OFF = 0, bestRtt = Infinity;      // サーバー時計とのずれ
 const now = () => Date.now() + OFF;
 function call(params) {
+  if (DEMO) return demoCall(params);
   const t0 = Date.now();
   const done = body => {
     const t1 = Date.now(), rtt = t1 - t0;
@@ -977,12 +1000,12 @@ function call(params) {
   const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
   const qs = new URLSearchParams(params).toString();
   // URL が長くなる操作（開始時の武器リストなど）は POST。text/plain にして事前確認（CORS プリフライト）を避ける
-  const req = qs.length > 1500
+  const req = qs.length > 1500 || params.pw !== undefined   // パスワードは URL に載せない
     ? fetch(API, { method: "POST", body: JSON.stringify(params), headers: { "Content-Type": "text/plain;charset=utf-8" }, cache: "no-store", signal: ctl.signal, redirect: "follow" })
     : fetch(API + (API.includes("?") ? "&" : "?") + qs, { cache: "no-store", signal: ctl.signal });
   return req.then(r => r.json()).then(done).finally(() => clearTimeout(tm));
 }
-const hasApi = () => !!API || !!onAppsScript();
+const hasApi = () => DEMO || !!API || !!onAppsScript();
 
 /* ---------- 現在の状態（V は画面に出す形） ---------- */
 let V = null, ROLE = { admin: MODE === "admin", me: -1 };
@@ -1089,13 +1112,10 @@ function render() {
   if (MODE === "leader") return renderLeader();
   if (MODE === "watch") return WATCH_FINAL ? renderFinal() : V && V.mt && V.mt.show && V.mt.show !== "auction" ? renderWatchMatch() : renderWatch();
   if (A.run && !V && !isRemote()) setV(localV());
+  if (A.tab !== "setup" && !A.run) A.tab = "setup";
   setTabs();
-  if (A.tab === "auction" && A.run) return renderAuction();
-  if (A.tab === "result" && A.run) return renderResult();
-  if (A.tab === "match" && A.run) return renderMatch();
-  if (A.tab === "final" && A.run) return renderFinal();
-  A.tab = "setup"; setTabs();
-  renderSetup();
+  ({ auction: renderAuction, result: renderResult, match: renderMatch, final: renderFinal }[A.tab] || renderSetup)();
+  shareBtn(); shareRender();
 }
 /* 描き直さずに更新できる部分（タイマー・接続表示） */
 function paint() {
@@ -1132,7 +1152,8 @@ async function loadSheet(quiet) {
   if (!hasApi() || sheetBusy) return;
   sheetBusy = true; sheetMsg = "スプレッドシートを読み込んでいます…"; if (!quiet || A.tab === "setup") render();
   try {
-    const b = await call({ action: "config" });
+    const b = await call({ action: "config", pw: opPw() });
+    if (b.error === "pass") { sheetBusy = false; sheetMsg = ""; return opLock("パスワードが変わっています。もう一度入れてください。") }
     if (!b.ok) throw new Error(b.msg || "読み込めませんでした");
     const S = A.setup;
     for (const [k, v] of Object.entries(b.cfg || {})) if (v !== undefined && v !== null) S[k] = v;
@@ -1187,7 +1208,6 @@ function renderSetup() {
     ${API_URL ? "" : `<label class="field"><span>Apps Script ウェブアプリの URL（…/exec）</span><input type="text" id="apiUrl" value="${esc(S.api)}" placeholder="https://script.google.com/macros/s/…/exec"></label>`}
     <div class="ctrl"><button class="btn sm primary" id="loadSheet" ${!hasApi() || sheetBusy ? "disabled" : ""}>スプレッドシートから読み込む</button>
       <span class="hint">${esc(sheetMsg || (S.sheetAt ? `前回の読み込み：${S.sheetAt}` : "「設定」「チーム」「武器リスト」シートの内容が、下の各項目に入ります。"))}</span></div>
-    <label class="field"><span>運営用パスワード（Code.gs の ADMIN_PASS を設定した場合のみ）</span><input type="password" id="pw" value="${esc(S.pw)}" autocomplete="off"></label>
     ${hasApi() ? "" : `<p class="hint">URL が空欄のときは、この画面だけで進行します（リーダー用URLは使えないので、運営が各チームの代わりに入札します。練習・リハーサル向け）。</p>`}
   </section>
 
@@ -1269,9 +1289,8 @@ function renderSetup() {
   });
   $("wAll").onclick = () => { S.excl = []; save(); render() };
   $("wNone").onclick = () => { S.excl = wl.map(w => w.n); save(); render() };
-  if ($("apiUrl")) $("apiUrl").onchange = e => { S.api = e.target.value.trim(); API = S.api; save(); sheetTried = false; render() };
+  if ($("apiUrl")) $("apiUrl").onchange = e => { S.api = e.target.value.trim(); API = S.api; save(); sheetTried = false; boot() };
   $("loadSheet").onclick = () => loadSheet(false);
-  $("pw").onchange = e => { S.pw = e.target.value; save() };
   $("start").onclick = () => start(false);
   if ($("force")) $("force").onclick = () => start(true);
   if ($("reset")) $("reset").onclick = () => {
@@ -1294,7 +1313,8 @@ async function start(force) {
   const btn = $("start"); btn.disabled = true; $("startMsg").textContent = "受付を作っています…";
   const k = randId(24), sid = randId(8);
   try {
-    const b = await call({ action: "init", k, sid, pw: S.pw || "", force: force ? "1" : "", data: JSON.stringify({ cfg, teams, pool, fix }) });
+    const b = await call({ action: "init", k, sid, pw: opPw(), force: force ? "1" : "", data: JSON.stringify({ cfg, teams, pool, fix }) });
+    if (b.error === "pass") return opLock("パスワードが変わっています。もう一度入れてください。");
     if (!b.ok) { startErr = b.msg || "開始できませんでした。"; startExists = b.error === "exists"; return render() }
     A.run = { mode: "remote", k, sid, tokens: teams.map(t => t.token) };
     V = null; seenRound = null; seenKey = null; applyServer(b); lastV = -1; A.tab = "auction"; save(); render(); window.scrollTo({ top: 0 }); pollSoon(1500);
@@ -1493,12 +1513,9 @@ function renderAuction() {
         <span class="hint">割り当てない場合は、そのまま次へ進めます（流札の扱いの設定どおり）。払えない倍率は選べません。</span></div></div>`;
   })() : "";
 
-  const urls = isRemote() ? `<details class="box" id="urlBox" ${v.lotNo === 0 && !v.round ? "open" : ""}><summary>リーダー用の入札URL<small>各チームのリーダーに、そのチームのURLだけを送ってください</small></summary><div class="in">
-      <ul class="urls">${v.teams.map((t, i) => `<li><span class="tn" style="${tc(t)}"><span class="sw"></span>${esc(t.name)}</span><input type="text" readonly value="${esc(leaderURL(i))}" class="u"><button class="btn sm" data-copy="${i}">コピー</button></li>`).join("")}</ul>
-      <div class="ctrl"><button class="btn sm" id="copyAll">全チーム分をまとめてコピー</button><span class="toast" id="copyMsg"></span></div>
-      <p class="hint">URL を知っている人は、そのチームとして入札できます。観客用画面（配信用）は右上の「観客用画面を開く」から。</p></div></details>` : "";
+  const urls = isRemote() && v.lotNo === 0 ? `<section class="panel sharecall"><div class="panel-head"><div><h2>リーダー画面を送りましょう</h2><p class="hint">チームごとの専用URLができました。始める前に、各リーダーに送ってください。</p></div><button class="btn primary" id="shareNow">リーダー画面を共有</button></div></section>` : "";
 
-  $("app").innerHTML = `
+  $("app").innerHTML = `${urls}
     <section class="panel drawbox">
       <div class="panel-head"><h2>${v.round ? `第${v.round}回の抽選` : "抽選"}</h2><div class="seg"><span class="hint">${v.cfg.pick && wl.length && !open ? "出品する武器を押してください" : `抽選前の武器 ${v.poolN} 個`}</span>${imgButtons(v, v.round)}</div></div>
       ${batchHTML(v, true)}
@@ -1514,7 +1531,7 @@ function renderAuction() {
       </div>
       <section class="teams" aria-label="チーム">${teamsHTML(v)}</section>
     </div>
-    <div class="sec">${urls}
+    <div class="sec">
       <details class="box"><summary>抽選前の武器<small>${v.poolN} 個${v.dropped.length ? `・外した武器 ${v.dropped.length} 個` : ""}</small></summary><div class="in">${nameChips(v.pool)}
         ${v.dropped.length ? `<span class="h4">出品から外した武器（流札）</span>${nameChips(v.dropped)}` : ""}</div></details>
       <details class="box"><summary>予算の調整<small>ペナルティやボーナスなど、必要なときだけ</small></summary><div class="in">
@@ -1534,10 +1551,7 @@ function renderAuction() {
   if ($("asgGo")) $("asgGo").onclick = () => { const ti = asgTeam, mult = asgMult; asgTeam = -1; asgMult = 0; act("assign", { ti, mult }) };
   if ($("asgRand")) $("asgRand").onclick = () => { const ti = asgTeam; asgTeam = -1; asgMult = 0; act("assign", { ti, mult: "" }) };
   document.querySelectorAll("[data-adj]").forEach(b => b.onclick = () => act("adjust", { ti: +b.dataset.adj, d: +b.dataset.d }));
-  const flash = m => { const t = $("copyMsg"); if (t) { t.textContent = m; setTimeout(() => { if (t) t.textContent = "" }, 1800) } };
-  document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyText(leaderURL(+b.dataset.copy)).then(() => flash("コピーしました"), () => flash("コピーできませんでした")));
-  if ($("copyAll")) $("copyAll").onclick = () => copyText(V.teams.map((t, i) => `【${t.name}】${t.leader ? "リーダー：" + t.leader : ""}\n${leaderURL(i)}`).join("\n\n")).then(() => flash("全チーム分をコピーしました"), () => flash("コピーできませんでした"));
-  document.querySelectorAll("input.u").forEach(el => el.onfocus = () => el.select());
+  if ($("shareNow")) $("shareNow").onclick = () => shareSet(true);
   if (open && proxyAmt && Number(proxyAmt) < v.need) proxyAmt = "";
   bindImgButtons(); runDrawAnim(); tick();
 }
@@ -2403,6 +2417,77 @@ function bindLeaderMatch() {
   document.querySelectorAll("[data-lvtab]").forEach(b => b.onclick = () => { lvTab = b.dataset.lvtab; render() });
 }
 
+
+/* ===================================================================
+   リーダー画面の共有（運営画面の右上「リーダー画面を共有」→ 右から出るパネル）
+   =================================================================== */
+let shOpen = false;
+function shareBtn() {
+  const h = $("headActions"); if (!h || $("shareBtn")) return;
+  h.insertAdjacentHTML("beforeend", `<button class="btn sm dark" id="shareBtn" aria-haspopup="dialog">リーダー画面を共有</button>`);
+  $("shareBtn").onclick = () => shareSet(true);
+}
+function shareSet(on) {
+  shOpen = on; shareRender();
+  const d = $("shDrawer"); d.classList.toggle("open", on); d.setAttribute("aria-hidden", !on);
+  if (on) { const c = d.querySelector("[data-shclose].btn"); if (c) c.focus() } else if ($("shareBtn")) $("shareBtn").focus();
+}
+function shareRender() {
+  let d = $("shDrawer");
+  if (!d) { d = document.createElement("div"); d.id = "shDrawer"; d.setAttribute("aria-hidden", "true"); document.body.appendChild(d) }
+  const teams = isRemote() && A.run.tokens ? (V ? V.teams : A.run.tokens.map((_, i) => A.setup.teams[i] || { name: "チーム" + (i + 1), color: i })) : null;
+  const key = JSON.stringify([!!teams, hasApi(), !!A.run, teams && teams.map((t, i) => [t.name, t.leader, t.color, A.run.tokens[i]])]);
+  if (d.dataset.key === key) return;
+  d.dataset.key = key;
+  const main = teams ? `<p class="hint">各チームのリーダーに、そのチームのURLだけを送ってください。リーダーは開くだけで使えます（設定や入力は要りません）。</p>
+      <ul class="shlist">${teams.map((t, i) => `<li style="${tc(t)}"><span class="tn"><span class="sw"></span>${esc(t.name)}${t.leader ? `<small>${esc(t.leader)}</small>` : ""}</span>
+        <input type="text" readonly value="${esc(leaderURL(i))}" class="u" aria-label="${esc(t.name)}のリーダー用URL">
+        <span class="shact"><button class="btn sm primary" data-copy="${i}">コピー</button>${navigator.share ? `<button class="btn sm" data-send="${i}">送る</button>` : ""}<a class="btn sm" href="${esc(leaderURL(i))}" target="_blank" rel="noopener">開く</a></span></li>`).join("")}</ul>
+      <div class="ctrl"><button class="btn sm" id="copyAll">全チーム分をまとめてコピー</button><span class="toast" id="copyMsg" role="status"></span></div>
+      <p class="hint">URL を知っている人は、そのチームとして入札できます。オークションを開始し直すとURLは新しくなります。</p>`
+    : hasApi() ? `<p><b>リーダー用URLは、オークションを開始すると発行されます。</b></p><p class="hint">${A.run ? "いまのオークションは「この画面だけで進行」で始めたものなので、リーダー用URLがありません。準備タブで開始し直すと発行されます。" : "準備タブで「オークションを開始する」を押したあと、ここから全チーム分を送れます。"}</p>`
+    : `<p><b>受付（スプレッドシート）がまだつながっていません。</b></p><p class="hint">リーダーの端末と運営画面をつなぐため、Apps Script のURLが必要です。準備タブの「スプレッドシート」欄に一度入れれば、このブラウザでは次から入力なしで使えます。index.html の API_URL に書いておくと、どの端末でも入力がいりません。</p>`;
+  d.innerHTML = `<div class="scrim" data-shclose></div><aside role="dialog" aria-modal="true" aria-label="リーダー画面を共有">
+    <header><b>リーダー画面を共有</b><button class="btn sm" data-shclose>閉じる</button></header>
+    <div class="body">${main}
+      <div class="shsample"><h3>リーダー画面のサンプル</h3><p class="hint">見た目や操作を試せます。相手チームは自動で入札します。本番のオークションには影響しません。</p>
+        <a class="btn sm" href="${esc(location.href.split("#")[0])}#leader-sample" target="leaderSample" data-pop>サンプルを開く</a></div></div></aside>`;
+  d.querySelectorAll("[data-shclose]").forEach(b => b.onclick = () => shareSet(false));
+  const flash = m => { const t = $("copyMsg"); if (t) { t.textContent = m; clearTimeout(flash.t); flash.t = setTimeout(() => t.textContent = "", 1800) } };
+  const copy = (s, m) => copyText(s).then(() => flash(m), () => flash("コピーできませんでした"));
+  const msg = i => `【${teams[i].name}】${teams[i].leader ? "リーダー：" + teams[i].leader : ""}\n${leaderURL(i)}`;
+  d.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copy(leaderURL(+b.dataset.copy), teams[+b.dataset.copy].name + "のURLをコピーしました"));
+  d.querySelectorAll("[data-send]").forEach(b => b.onclick = () => navigator.share({ title: "オークションスプラトゥーン", text: `【${teams[+b.dataset.send].name}】リーダー画面`, url: leaderURL(+b.dataset.send) }).catch(() => { }));
+  if ($("copyAll")) $("copyAll").onclick = () => copy(teams.map((_, i) => msg(i)).join("\n\n"), "全チーム分をコピーしました");
+  d.querySelectorAll("input.u").forEach(el => el.onfocus = () => el.select());
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && shOpen) shareSet(false) });
+
+/* ---------- リーダー画面のサンプル（#leader-sample）：この画面の中だけで動く ---------- */
+let DS = null, dWait = 0, dRival = 0;
+function demoCall(p) {
+  const t = Date.now();
+  if (!DS) {
+    const cfg = { budget: 5000, inc: 10, minLo: 50, minHi: 300, maxItems: 4, onePer: false, noTimer: false, reserve: true, openSec: 20, extSec: 10, unsold: "back", pick: false };
+    DS = AUC.create(cfg, ["サンプルチーム", "チームB", "チームC"].map((name, i) => ({ name, leader: "", color: [3, 2, 0][i] })), window.WDATA.weapons.map(w => w.n), {});
+    AUC.draw(DS, rnd); dWait = t + 4000;
+  }
+  let msg = "";
+  AUC.settle(DS, t);
+  if (p.action === "bid") { msg = AUC.bid(DS, 0, Number(p.amt), Number(p.lot), t, false); if (!msg) dRival = Math.random() < .6 ? t + 3000 + Math.random() * 3000 : 0 }
+  else if (AUC.isOpen(DS)) {
+    const L = DS.lot;
+    if (dRival && t >= dRival) { dRival = 0; const i = L.by === 1 ? 2 : 1; if (L.by <= 0) AUC.bid(DS, i, AUC.need(DS), L.no, t, false) }
+    dWait = t + 4000;
+  } else if (DS.done) { if (t >= dWait + 8000) DS = null }
+  else if (t >= dWait) {
+    if (AUC.waiting(DS).length) { AUC.open(DS, t, null); dRival = t + 5000 + Math.random() * 4000 } else AUC.draw(DS, rnd);
+    dWait = t + 4000;
+  }
+  if (!DS) return demoCall({ action: "state" });
+  return Promise.resolve(JSON.parse(JSON.stringify({ ok: !msg, msg, now: t, admin: false, me: 0, s: AUC.view(DS, 0, false) })));
+}
+
 /* ---------- 観客画面はポップアップ（別ウィンドウ）で開く。開いていれば同じウィンドウを使い回す ---------- */
 document.addEventListener("click", e => {
   const l = e.target.closest && e.target.closest("a[data-pop]");
@@ -2410,13 +2495,54 @@ document.addEventListener("click", e => {
   const sw = screen.availWidth || 1280, sh = screen.availHeight || 720;
   const w = Math.min(1280, sw), h = Math.min(720, sh);
   const x = (screen.availLeft || 0) + Math.max(0, Math.round((sw - w) / 2)), y = (screen.availTop || 0) + Math.max(0, Math.round((sh - h) / 2));
-  const p = window.open(l.href, "auctionWatch", `popup=yes,width=${w},height=${h},left=${x},top=${y}`);
+  const p = window.open(l.href, l.target || "auctionWatch", `popup=yes,width=${w},height=${h},left=${x},top=${y}`);
   if (p) { e.preventDefault(); try { p.focus() } catch (_) { } }   // ブロックされたときは、リンクの通常の動き（新しいタブ）に任せる
 });
 
+/* ---------- 運営パスワード：運営画面を開いたときに聞く（同じタブで再読み込みしたときは聞き直さない） ---------- */
+const PW_KEY = "splat-auction-pw";
+let opOK = false, opPwMem = "";
+function opPw() { try { return sessionStorage.getItem(PW_KEY) || opPwMem } catch (e) { return opPwMem } }
+function opKeep(pw) { opPwMem = pw; try { pw ? sessionStorage.setItem(PW_KEY, pw) : sessionStorage.removeItem(PW_KEY) } catch (e) { } }
+const opCheck = pw => call({ action: "auth", pw });
+async function opGate() {
+  opLock();
+  if (opPw()) $("opMsg").textContent = "確認しています…";
+  try { opAnswer(await opCheck(opPw()), !!opPw()) } catch (e) { opNet() }
+}
+function opNet() { opLock("受付（スプレッドシート）と通信できませんでした。少し待ってから、もう一度お試しください。") }
+function opAnswer(r, tried) {
+  if (r.ok && r.set) { opOK = true; $("opLock").remove(); document.body.classList.remove("locked"); return boot() }
+  if (r.ok) { opKeep(""); return opLock("", "unset") }
+  if (r.error === "pass") { opKeep(""); return opLock(tried ? "パスワードが違います。" : "") }
+  if (r.error === "action") return opLock("", "old");
+  opLock(r.msg || "確認できませんでした。もう一度お試しください。");
+}
+function opLock(msg, kind) {
+  opOK = false; clearTimeout(pollTimer);
+  document.body.classList.add("locked"); $("app").innerHTML = "";
+  let box = $("opLock"); if (!box) { box = document.createElement("div"); box.id = "opLock"; document.body.appendChild(box) }
+  const body = kind === "unset" ? `<p>運営パスワードが、まだ決められていません。</p><ol><li>スプレッドシート「オークションスプラトゥーン」を開き直す</li><li>メニュー「オークション」→「運営パスワードを設定する」で決める</li><li>この画面で「もう一度確認する」を押す</li></ol><button class="btn primary" id="opRe">もう一度確認する</button>`
+    : kind === "old" ? `<p>受付（Code.gs）が古いため、パスワードを確認できません。</p><p class="hint">新しい Code.gs に貼り替えて、「デプロイを管理」→「新バージョン」で公開し直してください。</p><button class="btn primary" id="opRe">もう一度確認する</button>`
+    : `<label class="field"><span>運営パスワード</span><input type="password" id="opIn" autocomplete="current-password" required></label>
+      <p class="error" id="opMsg" role="status">${esc(msg || "")}</p><button class="btn primary" id="opGo">運営画面を開く</button>
+      <p class="hint">リーダーの方は、運営から届いた自分のチームのURLを開いてください。</p>`;
+  box.innerHTML = `<form class="panel"><div><small>オークションスプラトゥーン</small><h2>運営画面</h2></div>${body}</form>`;
+  if ($("opRe")) $("opRe").onclick = e => { e.preventDefault(); opGate() };
+  if ($("opIn")) $("opIn").focus();
+  box.querySelector("form").onsubmit = async e => {
+    e.preventDefault(); if (!$("opIn")) return;
+    const pw = $("opIn").value.trim(); if (!pw) return;
+    $("opGo").disabled = true; $("opMsg").textContent = "確認しています…";
+    try { const r = await opCheck(pw); if (r.ok) opKeep(pw); opAnswer(r, true) } catch (er) { opNet() }
+  };
+}
+
 /* ---------- 起動 ---------- */
 function boot() {
+  if (DEMO) document.body.insertAdjacentHTML("afterbegin", `<div class="demobar">リーダー画面のサンプルです（本番には影響しません）</div>`);
   if (MODE === "admin") {
+    if (hasApi() && !opOK) return opGate();
     if (A.run && !isRemote()) setV(localV());
     render();
     if (A.run) poll();
