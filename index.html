@@ -481,7 +481,7 @@ var AUC = (function () {
         budget: cfg.budget, inc: cfg.inc, minLo: cfg.minLo, minHi: cfg.minHi, maxItems: cfg.maxItems,
         onePer: !!cfg.onePer, noTimer: !!cfg.noTimer,
         reserve: !!cfg.reserve, openSec: cfg.openSec, extSec: cfg.extSec, unsold: cfg.unsold === "drop" ? "drop" : "back",
-        pick: !!cfg.pick
+        pick: !!cfg.pick, drawN: cfg.drawN > 0 ? Math.round(cfg.drawN) : 0   // drawN：1回に抽選する数（0 ならチーム数に合わせる）
       },
       teams: teams.map(function (t) { var b = Number(t.budget); return { name: t.name, leader: t.leader || "", color: t.color, token: t.token || "", budget: b > 0 ? Math.round(b) : cfg.budget, adj: 0, items: [] } }),
       pool: pool.slice(), fix: fix || {}, batch: [], dropped: [], lot: null, log: []
@@ -502,6 +502,7 @@ var AUC = (function () {
     if (!n(c.inc) || c.inc < 1) return "刻み幅は1以上の整数にしてください。";
     if (!n(c.minLo) || c.minLo < 1 || !n(c.minHi) || c.minHi < 1) return "最低入札額の下限・上限は1以上の整数にしてください。";
     if (c.minLo > c.minHi) return "最低入札額の下限が上限より大きくなっています。";
+    if (c.drawN && (!n(c.drawN) || c.drawN < 1 || c.drawN > 20)) return "1回に抽選する数は1〜20の整数にしてください（空欄ならチーム数に合わせます）。";
     if (!n(c.maxItems) || c.maxItems < 1) return "獲得上限は1以上の整数にしてください。";
     if (!c.noTimer) {
       if (!n(c.openSec) || c.openSec < 0 || !n(c.extSec) || c.extSec < 0) return "秒数は0以上の整数にしてください。";
@@ -540,8 +541,18 @@ var AUC = (function () {
     for (var i = 0; i < s.batch.length; i++) if (s.batch[i].st === "sold" && s.batch[i].t === ti) return true;
     return false;
   }
-  /* 1回に抽選する数：獲得上限に達していないチームの数 */
-  function drawCount(s) { var n = 0; for (var i = 0; i < s.teams.length; i++) if (canJoin(s, i)) n++; return Math.max(1, n) }
+  /* 1回に抽選する数：運営が決めた数。決めていなければ、獲得上限に達していないチームの数 */
+  function drawCount(s) {
+    if (s.cfg.drawN) return s.cfg.drawN;
+    var n = 0; for (var i = 0; i < s.teams.length; i++) if (canJoin(s, i)) n++;
+    return Math.max(1, n);
+  }
+  /* 出品待ちの武器が残っているのに、この回に入札できるチームがもういない（「1チーム1つまで」で全チームが落札ずみ） */
+  function stuck(s) {
+    if (isOpen(s) || s.done || !waiting(s).length) return false;
+    for (var i = 0; i < s.teams.length; i++) if (canJoin(s, i) && !wonRound(s, i)) return false;
+    return true;
+  }
   function isOpen(s) { return !!(s.lot && s.lot.st === "open") }
   function waiting(s) { var a = []; for (var i = 0; i < s.batch.length; i++) if (s.batch[i].st === "wait") a.push(s.batch[i]); return a }
   function batchItem(s, w, round) {
@@ -563,7 +574,11 @@ var AUC = (function () {
     rnd = rnd || Math.random;
     if (isOpen(s)) return "出品中の武器があります。";
     if (s.done) return "オークションは終了しています。";
-    if (waiting(s).length) return "まだ出品していない抽選済みの武器があります。";
+    if (waiting(s).length) {
+      if (!stuck(s)) return "まだ出品していない抽選済みの武器があります。";
+      waiting(s).forEach(function (x) { x.st = "unsold"; if (s.cfg.unsold === "drop") s.dropped.push(x.w); else s.pool.push(x.w) });
+      if (!s.pool.length) { touch(s); return "" }
+    }
     if (!s.pool.length) return "抽選できる武器が残っていません。";
     var n = Math.min(drawCount(s), s.pool.length), b = [];
     for (var i = 0; i < n; i++) {
@@ -723,7 +738,7 @@ var AUC = (function () {
       teams: s.teams.map(function (t, i) {
         return { name: t.name, leader: t.leader, color: t.color, items: t.items, won: wonRound(s, i), budget: budgetOf(s, i), left: left(s, i), max: maxBid(s, i), adj: t.adj || 0 };
       }),
-      batch: s.batch, drawN: drawCount(s), poolN: s.pool.length, pool: admin ? s.pool : null, rounds: admin ? (s.rounds || []) : null, dropped: s.dropped,
+      batch: s.batch, drawN: drawCount(s), stuck: stuck(s), poolN: s.pool.length, pool: admin ? s.pool : null, rounds: admin ? (s.rounds || []) : null, dropped: s.dropped,
       lot: s.lot, log: s.log, need: need(s), me: me == null ? -1 : me,
       mt: s.mt || null, pts: s.teams.map(function (t, i) { return left(s, i) - (typeof MT !== "undefined" ? MT.deducted(s.mt, i) : 0) })
     };
@@ -732,7 +747,7 @@ var AUC = (function () {
   return {
     create: create, checkCfg: checkCfg, checkTeams: checkTeams, budgetOf: budgetOf, draw: draw, redraw: redraw, open: open, bid: bid, settle: settle, hammer: hammer,
     cancel: cancel, undo: undo, assign: assign, affordMults: affordMults, pause: pause, resume: resume, adjust: adjust, view: view,
-    left: left, maxBid: maxBid, wonRound: wonRound, drawCount: drawCount, need: need, full: full, isOpen: isOpen, waiting: waiting
+    left: left, maxBid: maxBid, wonRound: wonRound, drawCount: drawCount, stuck: stuck, need: need, full: full, isOpen: isOpen, waiting: waiting
   };
 })();
 
@@ -971,7 +986,7 @@ let API = API_URL || HASH.get("api") || "";
 const DEF = {
   tab: "setup",
   setup: {
-    teamCount: 4, teams: [], budget: 5000, inc: 10, minLo: 50, minHi: 300, maxItems: 4, onePer: false, noTimer: false, reserve: true,
+    teamCount: 4, teams: [], budget: 5000, inc: 10, minLo: 50, minHi: 300, maxItems: 4, drawN: 0, onePer: false, noTimer: false, reserve: true,
     openSec: 20, extSec: 10, unsold: "back", pick: false, excl: [], wlist: null, sheetAt: "", api: ""
   },
   run: null       // { mode: "remote"|"local", k, sid, tokens, s(ローカル進行のときの状態) }
@@ -1145,7 +1160,7 @@ function ensureTeams() {
 function weaponList() { return A.setup.wlist || window.WDATA.weapons.map(w => ({ n: w.n, t: w.t, s: w.s, p: w.p, on: true, fix: null })) }
 function poolNames() { const ex = new Set(A.setup.excl); return weaponList().map(w => w.n).filter(n => !ex.has(n)) }
 function fixMap() { const f = {}; weaponList().forEach(w => { if (w.fix) f[w.n] = w.fix }); return f }
-function cfgOf(S) { return { budget: S.budget, inc: S.inc, minLo: S.minLo, minHi: S.minHi, maxItems: S.maxItems, onePer: !!S.onePer, noTimer: !!S.noTimer, reserve: S.reserve, openSec: S.openSec, extSec: S.extSec, unsold: S.unsold, pick: S.pick } }
+function cfgOf(S) { return { budget: S.budget, inc: S.inc, minLo: S.minLo, minHi: S.minHi, maxItems: S.maxItems, onePer: !!S.onePer, noTimer: !!S.noTimer, reserve: S.reserve, openSec: S.openSec, extSec: S.extSec, unsold: S.unsold, pick: S.pick, drawN: S.drawN || 0 } }
 
 /* スプレッドシートの「設定」「チーム」「武器リスト」を読み込む */
 async function loadSheet(quiet) {
@@ -1184,7 +1199,7 @@ function renderSetup() {
   hero("トップ › 準備", "オークションの準備", "スプレッドシート「オークションスプラトゥーン」の設定を読み込みます。この画面で変えた値は、このブラウザだけに保存されます。");
   const pool = poolNames(), wl = weaponList();
   const buds = S.teams.map(t => t.budget || S.budget), bmin = Math.min(...buds), bmax = Math.max(...buds);
-  setFacts([[S.teamCount, "チーム"], [bmin === bmax ? pt(bmin) + "G" : `${pt(bmin)}〜${pt(bmax)}G`, "初期ポイント"], [S.maxItems + "個", "獲得上限"], [S.teamCount + "個", "1回の抽選（チーム数）"], [pool.length, "出品武器"]]);
+  setFacts([[S.teamCount, "チーム"], [bmin === bmax ? pt(bmin) + "G" : `${pt(bmin)}〜${pt(bmax)}G`, "初期ポイント"], [S.maxItems + "個", "獲得上限"], [(S.drawN || S.teamCount) + "個", S.drawN ? "1回の抽選" : "1回の抽選（チーム数）"], [pool.length, "出品武器"]]);
   $("headActions").innerHTML = A.run ? `<button class="btn sm" id="goAuction">進行中のオークションへ</button>` : "";
   if ($("goAuction")) $("goAuction").onclick = () => { A.tab = "auction"; save(); render() };
   const cfgErr = AUC.checkCfg(cfgOf(S)) || AUC.checkTeams(cfgOf(S), S.teams);
@@ -1226,12 +1241,13 @@ function renderSetup() {
         ${num("minLo", "最低入札額の下限（G）", "抽選で決まる額の下限", 10)}
         ${num("minHi", "最低入札額の上限（G）", "下限と同じなら固定", 10)}
         ${num("maxItems", "獲得上限（個）", "1チームが落札できる数", 1)}
+        <label class="field"><span>1回に抽選する数（個）</span><input type="number" min="1" max="20" step="1" data-num="drawN" value="${S.drawN || ""}" placeholder="チーム数（${S.teamCount}）" inputmode="numeric"><small>1〜20。空欄ならチーム数に合わせる</small></label>
         ${num("openSec", "入札受付（秒）", "出品から締め切りまで。0で運営が手動で締め切り", 1)}
         ${num("extSec", "入札後の延長（秒）", "入札があると、残りがこの秒数まで戻る", 1)}
       </div>
       <label class="check"><input type="checkbox" id="noTimer" ${S.noTimer ? "checked" : ""}>時間無制限（残り秒数を使わず、運営が「今すぐ締め切る」で締め切る）</label>
       <label class="check"><input type="checkbox" id="onePer" ${S.onePer ? "checked" : ""}>1回の抽選で落札できるのは1チーム1つまで（落札したチームは次の抽選まで参加できない）</label>
-      <p class="hint">1回の抽選で選ぶ武器の数は、チーム数と同じです（獲得上限に達したチームがあれば、その分だけ減ります）。</p>
+      <p class="hint">${S.drawN ? `1回の抽選で、毎回 ${S.drawN}個の武器を選びます（残りの武器が少ないときは、あるだけ）。${S.onePer && S.drawN > S.teamCount ? `「1チーム1つまで」がオンなので、1回に落札されるのは最大 ${S.teamCount}個です。全チームが落札したら、残りは出品せずに次の抽選へ進めます。` : ""}` : `1回の抽選で選ぶ武器の数は、チーム数と同じ ${S.teamCount}個です（獲得上限に達したチームがあれば、その分だけ減ります）。`}</p>
       <label class="check"><input type="checkbox" id="reserve" ${S.reserve ? "checked" : ""}>残り枠の最低入札額（下限）を確保する</label>
       <div class="seg"><span class="h4">流札（入札なし）の武器</span>
         <button class="chip" data-unsold="back" aria-pressed="${S.unsold === "back"}">あとの抽選に戻す</button>
@@ -1317,7 +1333,7 @@ async function start(force) {
     const b = await call({ action: "init", k, sid, pw: opPw(), force: force ? "1" : "", data: JSON.stringify({ cfg, teams, pool, fix }) });
     if (b.error === "pass") return opLock("パスワードが変わっています。もう一度入れてください。");
     if (!b.ok) { startErr = b.msg || "開始できませんでした。"; startExists = b.error === "exists"; return render() }
-    A.run = { mode: "remote", k, sid, tokens: teams.map(t => t.token) };
+    A.run = { mode: "remote", k, sid, tokens: teams.map(t => t.token), oldGs: !!(cfg.drawN && b.s && b.s.cfg.drawN !== cfg.drawN) };
     V = null; seenRound = null; seenKey = null; applyServer(b); lastV = -1; A.tab = "auction"; save(); render(); window.scrollTo({ top: 0 }); pollSoon(1500);
   } catch (e) {
     startErr = "受付（Apps Script）と通信できませんでした。URL と、ウェブアプリのアクセス設定が「全員」になっているかを確認してください。";
@@ -1331,7 +1347,7 @@ function lotHTML(v, opts = {}) {
   if (!L || L.st === "cancel" || L.st === "undone") {
     const wl = AUC_waiting(v);
     const msg = v.done ? ["オークション終了", "すべての出品が終わりました。"]
-      : wl.length ? ["次の出品を待っています", `抽選した武器のうち、残り ${wl.length} 個を出品します。`]
+      : wl.length && !v.stuck ? ["次の出品を待っています", `抽選した武器のうち、残り ${wl.length} 個を出品します。`]
       : ["抽選を待っています", v.round ? `第${v.round}回の抽選分はすべて終わりました。` : `まもなく最初の ${v.drawN} 個を抽選します。`];
     return `<section class="lot"><div class="lot-top"><b>LOT —</b><span class="pill">${v.done ? "終了" : "待機中"}</span></div><div class="lot-empty"><b>${msg[0]}</b>${msg[1]}</div></section>`;
   }
@@ -1481,7 +1497,10 @@ function renderAuction() {
 
   const ctrl = [];
   if (!open && !v.done) {
-    if (wl.length) {
+    if (wl.length && v.stuck) {   // 「1チーム1つまで」で全チームが落札ずみ：残りは出品しても誰も入札できない
+      const rest = v.poolN + (v.cfg.unsold === "drop" ? 0 : wl.length);
+      ctrl.push(`<button class="btn primary" data-a="draw" data-busy>${rest ? `次の抽選へ（武器を${Math.min(v.drawN, rest)}個）` : "オークションを終える"}</button><span class="hint">入札できる全チームがこの回で落札しました。残り${wl.length}個は出品せず、${v.cfg.unsold === "drop" ? "出品から外します" : "あとの抽選に戻します"}。</span>`);
+    } else if (wl.length) {
       if (!v.cfg.pick) ctrl.push(`<button class="btn primary" data-a="open" data-busy>次の出品へ（${esc(wl[0].w)}）</button>`);
       if (wl.length === v.batch.length) ctrl.push(`<button class="btn" data-a="redraw" data-busy>抽選をやり直す</button>`);
     } else {
@@ -1514,9 +1533,10 @@ function renderAuction() {
         <span class="hint">割り当てない場合は、そのまま次へ進めます（流札の扱いの設定どおり）。払えない倍率は選べません。</span></div></div>`;
   })() : "";
 
+  const oldGs = A.run && A.run.oldGs ? `<p class="error">受付（Code.gs）が古いため、「1回に抽選する数」が反映されていません（チーム数と同じ数になります）。新しい Code.gs に貼り替え、「デプロイを管理」→「新バージョン」で公開し直してから、開始し直してください。</p>` : "";
   const urls = isRemote() && v.lotNo === 0 ? `<section class="panel sharecall"><div class="panel-head"><div><h2>リーダー画面を送りましょう</h2><p class="hint">チームごとの専用URLができました。始める前に、各リーダーに送ってください。</p></div><button class="btn primary" id="shareNow">リーダー画面を共有</button></div></section>` : "";
 
-  $("app").innerHTML = `${urls}
+  $("app").innerHTML = `${oldGs}${urls}
     <section class="panel drawbox">
       <div class="panel-head"><h2>${v.round ? `第${v.round}回の抽選` : "抽選"}</h2><div class="seg"><span class="hint">${v.cfg.pick && wl.length && !open ? "出品する武器を押してください" : `抽選前の武器 ${v.poolN} 個`}</span>${imgButtons(v, v.round)}</div></div>
       ${batchHTML(v, true)}
@@ -1659,7 +1679,7 @@ function guideHTML(v, t) {
   const c = v.cfg, inc = pt(c.inc);
   const step = (n, title, body) => `<li><span class="gn">${n}</span><div><b>${title}</b><p>${body}</p></div></li>`;
   // 説明文は、開始時に「準備」で決めた設定（v.cfg・v.teams）から作る
-  const n = v.teams.length, multi = c.maxItems > 1, varied = v.teams.some(x => x.budget !== v.teams[0].budget);
+  const n = c.drawN || v.teams.length, multi = c.maxItems > 1, varied = v.teams.some(x => x.budget !== v.teams[0].budget);
   const hi = c.minLo + Math.floor((c.minHi - c.minLo) / c.inc) * c.inc;   // 刻み幅で実際に出る最大額
   const first = t.budget - (c.reserve ? c.minLo * (c.maxItems - 1) : 0);
   const timer = c.noTimer || !(c.openSec > 0) ? "時間制限はありません。運営が締め切った時点で、最高額のチームが落札します。"
@@ -1668,8 +1688,8 @@ function guideHTML(v, t) {
   const rules = [
     `あなたのチームの初期ポイントは <b>${pt(t.budget)}G</b> です${varied ? "（初期ポイントはチームごとに違います）" : "（全チーム同じ）"}。`,
     `1チームが落札できるのは <b>${c.maxItems}個まで</b>です。`,
-    `1回の抽選で選ばれる武器は、チーム数と同じ <b>${n}個</b>です（獲得上限に達したチームなどがあれば、その分だけ減ります）。`,
-    c.onePer ? `<b>1回の抽選で落札できるのは1チーム1つまで</b>です。その回で落札したら、次の抽選まで入札できません。`
+    c.drawN ? `1回の抽選で選ばれる武器は、毎回 <b>${n}個</b>です（残りの武器が少ないときは、あるだけ）。` : `1回の抽選で選ばれる武器は、チーム数と同じ <b>${n}個</b>です（獲得上限に達したチームなどがあれば、その分だけ減ります）。`,
+    c.onePer ? `<b>1回の抽選で落札できるのは1チーム1つまで</b>です。その回で落札したら、次の抽選まで入札できません。${n > v.teams.length ? `全チームが落札したら、残った武器は出品されず、${c.unsold === "drop" ? "このオークションにはもう出ません" : "あとの抽選に戻ります"}。` : ""}`
       : multi ? `同じ回の抽選で、1チームが<b>2つ以上落札してもかまいません</b>（獲得上限まで）。` : "",
     `武器の<b>最低入札額</b>は、${hi > c.minLo ? `抽選のときに <b>${pt(c.minLo)}〜${pt(hi)}G</b> の範囲でランダムに決まります` : `<b>${pt(c.minLo)}G</b> です`}（運営が個別に金額を決めた武器は、その額です）。`,
     `入札は <b>${inc}G 単位</b>です。すでに入札があるときは「今の最高額＋${inc}G」以上から入札できます。`,
@@ -1723,7 +1743,7 @@ function lvPaintPad() {
   const msg = lvMsg ? `<p class="msg ${lvMsgOk ? "lead" : ""}" style="${lvMsgOk ? "" : "color:var(--down)"}">${esc(lvMsg)}</p>` : "";
   const simple = (m, cls = "") => `<div class="bidpad"><p class="msg ${cls}">${m}</p>${msg}</div>`;
   if (ps.k === "done") return pad.innerHTML = simple("オークションは終了しました。");
-  if (ps.k === "wait") return pad.innerHTML = simple(AUC_waiting(v).length ? "次の出品を待っています…" : "次の抽選を待っています…");
+  if (ps.k === "wait") return pad.innerHTML = simple(AUC_waiting(v).length && !v.stuck ? "次の出品を待っています…" : "次の抽選を待っています…");
   if (ps.k === "full") return pad.innerHTML = simple(`獲得上限（${v.cfg.maxItems}個）に達したため、入札はありません。`);
   if (ps.k === "won") return pad.innerHTML = simple("この回の抽選ではすでに落札したため、次の抽選まで入札できません。");
   if (ps.k === "pause") return pad.innerHTML = simple("運営が一時停止しています。");
@@ -1829,7 +1849,7 @@ function imgBase(W, H, title, crumbs, badge) {
 }
 const IMG_TOP = 172;
 function roundsOf(v) { return (v.rounds || []).map(r => r.r) }
-function roundDone(v, r) { return r < v.round || (r === v.round && !AUC_waiting(v).length && !(v.lot && v.lot.st === "open")) }
+function roundDone(v, r) { return r < v.round || (r === v.round && (v.stuck || !AUC_waiting(v).length) && !(v.lot && v.lot.st === "open")) }
 function lotResult(v, r, w) {   // その回のその武器がどうなったか
   if (r === v.round) { const b = (v.batch || []).find(x => x.w === w); if (b) return b.st === "sold" ? { t: b.t, p: b.p, mult: b.mult } : b.st === "unsold" ? { unsold: true } : null }
   const l = v.log.find(x => x.round === r && x.w === w);
@@ -2500,7 +2520,7 @@ function demoCall(p) {
     dWait = t + 4000;
   } else if (DS.done) { if (t >= dWait + 8000) DS = null }
   else if (t >= dWait) {
-    if (AUC.waiting(DS).length) { AUC.open(DS, t, null); dLast = t; dRival = t + 5000 + Math.random() * 4000 } else AUC.draw(DS, rnd);
+    if (AUC.waiting(DS).length && !AUC.stuck(DS)) { AUC.open(DS, t, null); dLast = t; dRival = t + 5000 + Math.random() * 4000 } else AUC.draw(DS, rnd);
     dWait = t + 4000;
   }
   if (!DS) return demoCall({ action: "state" });
