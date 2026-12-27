@@ -197,6 +197,17 @@
   .quick button { font: inherit; font-weight: 800; font-size: 14.5px; height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; color: var(--fg) }
   .bidgo { font: inherit; font-size: 19px; font-weight: 800; height: 60px; border-radius: 14px; border: 0; background: var(--accent); color: #fff; cursor: pointer; width: 100% }
   .bidgo:disabled { background: var(--fg-3); cursor: not-allowed }
+  .finbox { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr) } .finbox .panel-head { flex-wrap: wrap } .finbox .btn { white-space: normal } .finbox p { margin: 0 }
+  .finorder { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px } .finorder li { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px }
+  .finorder li.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) } .finorder li.off { opacity: .5 } .finorder small { font-weight: 700; color: var(--fg-2) }
+  .fingrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px }
+  .fincard { font: inherit; color: var(--fg); background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: grid; gap: 4px; justify-items: center; text-align: center; align-content: start }
+  .fincard img { width: 64px; height: 64px; object-fit: contain } .fincard b { font-size: 13.5px; line-height: 1.35; overflow-wrap: anywhere } .fincard small { font-size: 11px; color: var(--fg-3); font-weight: 700 }
+  .fincard .kits { display: flex; gap: 6px } .fincard .kits img { width: 24px; height: 24px }
+  button.fincard { cursor: pointer } button.fincard:hover { border-color: var(--accent) } .fincard.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: #fff6f5 }
+  .debt { font-style: normal; font-size: 11px; font-weight: 700; color: #fff; background: var(--accent); border-radius: 99px; padding: 2px 8px; margin-left: 8px; vertical-align: middle }
+  .debtnote { margin: 0; text-align: center; font-size: 13.5px; background: #fff3d6; border-radius: 8px; padding: 8px 10px } .debtnote b { color: var(--accent) }
+  .debtset { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end } .debtset .check { padding-bottom: 8px } .debtset .field { width: 170px }
   .bidpad .lim { font-size: 12.5px; color: var(--fg-2); text-align: center; margin: 0; font-weight: 700 }
 
   body.leader .teams { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px }
@@ -381,6 +392,8 @@
   .ftable .rk { font-size: 20px; font-weight: 900; width: 56px; text-align: center }
   .ftable tr.first td { background: #fff8e1 }
   .ftable tr.first .rk { color: #b58300 }
+  .fwhy { display: block; margin-top: 5px; color: var(--fg-3); font-size: 12px; font-weight: 700 }
+  .tiebox { border-left: 4px solid #f2b200; display: grid; gap: 10px; margin-top: 14px; justify-items: start } .tiebox p { margin: 0; line-height: 2 }
   .ftable .score { font-size: 20px; font-weight: 900; color: var(--accent) }
   .minus { color: var(--accent); font-weight: 800 }
   .rule-block { display: grid; gap: 6px; margin-bottom: 10px }
@@ -476,6 +489,7 @@
    流れ：抽選（cfg.draw 個をランダムに選び、それぞれ最低入札額をランダムに決める）
         → 抽選した武器を1個ずつ出品して競る → 全部終わったら次の抽選 */
 var AUC = (function () {
+  var NOLIM = 9999999;   // 借金の上限なしのときに「入札できる上限」として返す額
   var BID_KEEP = 40;   // 1出品あたり保存する入札履歴の数
 
   function create(cfg, teams, pool, fix) {
@@ -485,16 +499,25 @@ var AUC = (function () {
         budget: cfg.budget, inc: cfg.inc, minLo: cfg.minLo, minHi: cfg.minHi, maxItems: cfg.maxItems,
         onePer: !!cfg.onePer, noTimer: !!cfg.noTimer,
         reserve: !!cfg.reserve, openSec: cfg.openSec, extSec: cfg.extSec, unsold: cfg.unsold === "drop" ? "drop" : "back",
-        pick: !!cfg.pick, drawN: cfg.drawN > 0 ? Math.round(cfg.drawN) : 0   // drawN：1回に抽選する数（0 ならチーム数に合わせる）
+        pick: !!cfg.pick, drawN: cfg.drawN > 0 ? Math.round(cfg.drawN) : 0,   // drawN：1回に抽選する数（0 ならチーム数に合わせる）
+        // 最終指名：finPrice＝流札リストから選ぶときの1個の価格（0 最終指名なし ／ -1 平均落札額 ／ 1以上 固定額）、finTotal＝抽選する武器の合計
+        finPrice: cfg.finPrice < 0 ? -1 : cfg.finPrice > 0 ? Math.round(cfg.finPrice) : 0,
+        finTotal: cfg.finPrice ? (cfg.finTotal > 0 ? Math.round(cfg.finTotal) : teams.length * (cfg.maxItems + 1)) : 0,
+        debt: cfg.debt < 0 ? -1 : cfg.debt > 0 ? Math.round(cfg.debt) : 0   // 借金：0 認めない ／ -1 上限なし ／ 1以上 その額まで
       },
       teams: teams.map(function (t) { var b = Number(t.budget); return { name: t.name, leader: t.leader || "", color: t.color, token: t.token || "", budget: b > 0 ? Math.round(b) : cfg.budget, adj: 0, items: [] } }),
-      pool: pool.slice(), fix: fix || {}, batch: [], dropped: [], lot: null, log: []
+      pool: pool.slice(), fix: fix || {}, batch: [], dropped: [], lot: null, log: [],
+      drawn: 0, list: [], fin: null   // 抽選した数・流札リスト・最終指名
     };
   }
   /* チームごとの初期ポイント（空欄なら cfg.budget）も含めて確認 */
   function checkTeams(c, teams) {
+    if (c.finPrice && c.finTotal > 0 && c.finTotal < teams.length * c.maxItems) return "抽選の合計は「チーム数 × 獲得上限」（" + teams.length * c.maxItems + "個）以上にしてください（空欄なら " + teams.length * (c.maxItems + 1) + "個）。";
+    if (c.debt < 0) return "";
+    var d = c.debt > 0 ? c.debt : 0;
     for (var i = 0; i < teams.length; i++) {
       var b = Number(teams[i].budget) > 0 ? Math.round(Number(teams[i].budget)) : c.budget;
+      b += d;
       if (c.minLo > b) return (teams[i].name || "チーム") + "の初期ポイントが、最低入札額の下限より少なくなっています。";
       if (c.reserve && c.minLo * c.maxItems > b) return (teams[i].name || "チーム") + "の初期ポイントが「最低入札額の下限 × 獲得上限」より少ないため、「残り枠の最低額を確保」がオンのままでは上限まで落札できません。";
     }
@@ -507,13 +530,18 @@ var AUC = (function () {
     if (!n(c.minLo) || c.minLo < 1 || !n(c.minHi) || c.minHi < 1) return "最低入札額の下限・上限は1以上の整数にしてください。";
     if (c.minLo > c.minHi) return "最低入札額の下限が上限より大きくなっています。";
     if (c.drawN && (!n(c.drawN) || c.drawN < 1 || c.drawN > 20)) return "1回に抽選する数は1〜20の整数にしてください（空欄ならチーム数に合わせます）。";
+    if (c.finPrice && (!n(c.finPrice) || c.finPrice < -1)) return "最終指名の価格は1以上の整数にしてください（空欄なら平均落札額）。";
+    if (c.finTotal && (!n(c.finTotal) || c.finTotal < 1)) return "抽選の合計は1以上の整数にしてください（空欄なら自動）。";
     if (!n(c.maxItems) || c.maxItems < 1) return "獲得上限は1以上の整数にしてください。";
     if (!c.noTimer) {
       if (!n(c.openSec) || c.openSec < 0 || !n(c.extSec) || c.extSec < 0) return "秒数は0以上の整数にしてください。";
       if (c.openSec > 0 && c.extSec < 1) return "入札後の延長秒数は1秒以上にしてください。";
     }
-    if (c.minLo > c.budget) return "最低入札額の下限が予算を超えています。";
-    if (c.reserve && c.minLo * c.maxItems > c.budget) return "「残り枠の最低額を確保」がオンのとき、最低入札額の下限 × 獲得上限 が予算以内である必要があります。";
+    if (c.debt && (!n(c.debt) || c.debt < -1)) return "借金の上限は1以上の整数にしてください（空欄なら上限なし）。";
+    if (c.debt < 0) return "";
+    var d = c.debt > 0 ? c.debt : 0;
+    if (c.minLo > c.budget + d) return "最低入札額の下限が予算を超えています。";
+    if (c.reserve && c.minLo * c.maxItems > c.budget + d) return "「残り枠の最低額を確保」がオンのとき、最低入札額の下限 × 獲得上限 が予算（借金できる額を含む）以内である必要があります。";
     return "";
   }
   /* 下限〜上限のあいだで、刻み幅ごとの金額をランダムに */
@@ -529,7 +557,8 @@ var AUC = (function () {
   /* そのチームが今入札できる最高額（残り枠の最低額＝下限を確保する設定なら差し引く） */
   function maxBid(s, ti) {
     if (full(s, ti)) return 0;
-    var m = left(s, ti);
+    if (s.cfg.debt < 0) return NOLIM;
+    var m = left(s, ti) + (s.cfg.debt || 0);
     if (s.cfg.reserve) m -= s.cfg.minLo * (s.cfg.maxItems - s.teams[ti].items.length - 1);
     return Math.max(0, m);
   }
@@ -547,6 +576,7 @@ var AUC = (function () {
   }
   /* 1回に抽選する数：運営が決めた数。決めていなければ、獲得上限に達していないチームの数 */
   function drawCount(s) {
+    if (s.cfg.finPrice) return Math.max(0, Math.min(s.cfg.drawN || s.teams.length, s.cfg.finTotal - s.drawn));
     if (s.cfg.drawN) return s.cfg.drawN;
     var n = 0; for (var i = 0; i < s.teams.length; i++) if (canJoin(s, i)) n++;
     return Math.max(1, n);
@@ -567,9 +597,70 @@ var AUC = (function () {
 
   function finished(s) {
     if (isOpen(s)) return false;
+    if (s.cfg.finPrice) return !lacking(s).length || !!(s.fin && !s.list.length);
     var any = false;
     for (var i = 0; i < s.teams.length; i++) if (canJoin(s, i)) any = true;
     return !any || (!s.pool.length && !waiting(s).length);
+  }
+  /* ---------- 最終指名：抽選が決めた合計に達するか、足りないチームが1つになったら、残りを流札リストから固定額で選ぶ ---------- */
+  function lacking(s) { var a = []; for (var i = 0; i < s.teams.length; i++) if (!full(s, i)) a.push(i); return a }
+  /* 最終指名の価格：平均落札額（刻み幅に四捨五入、最低入札額の上限を下回らない）。固定額の設定ならその額 */
+  function finPriceOf(s) {
+    if (!s.cfg.finPrice) return 0;
+    if (s.fin && s.fin.price) return s.fin.price;
+    if (s.cfg.finPrice > 0) return s.cfg.finPrice;
+    var a = s.log.filter(function (x) { return !x.fin }), sum = a.reduce(function (n, x) { return n + x.p }, 0);
+    return Math.max(s.cfg.minHi, a.length ? Math.round(sum / a.length / s.cfg.inc) * s.cfg.inc : 0);
+  }
+  function finReady(s) {
+    if (!s.cfg.finPrice || s.fin || s.done || isOpen(s) || !s.round) return false;
+    var n = lacking(s).length; if (!n) return false;
+    return n === 1 || ((s.drawn >= s.cfg.finTotal || !s.pool.length) && (!waiting(s).length || stuck(s)));
+  }
+  function finStart(s, rnd) {
+    rnd = rnd || Math.random;
+    if (!finReady(s)) return "まだ最終指名には進めません。";
+    var f = { price: finPriceOf(s), order: null, add: [], skip: [] }, need = 0;
+    // 出品していない武器は除く
+    waiting(s).forEach(function (x) { x.st = "skip"; f.skip.push(x.w) });
+    lacking(s).forEach(function (i) { need += s.cfg.maxItems - s.teams[i].items.length });
+    // 流札リストが足りないときだけ、足りない数を抽選で補う
+    var cand = s.pool.concat(f.skip);
+    while (s.list.length < need && cand.length) {
+      var w = cand.splice(Math.floor(rnd() * cand.length), 1)[0], k = s.pool.indexOf(w);
+      if (k >= 0) s.pool.splice(k, 1);
+      s.list.push(w); f.add.push(w);
+    }
+    // 残りGの少ない順（同じなら獲得数の多い順、それも同じならチームの並び順）
+    f.order = lacking(s).sort(function (a, b) { return left(s, a) - left(s, b) || s.teams[b].items.length - s.teams[a].items.length || a - b });
+    s.fin = f; s.lot = null; s.paused = false;
+    touch(s); return "";
+  }
+  function finCount(s, ti) { return s.teams[ti].items.filter(function (x) { return x.fin }).length }
+  function finTurn(s) {
+    if (!s.fin || !s.list.length) return -1;
+    var best = -1;
+    s.fin.order.forEach(function (i) { if (!full(s, i) && (best < 0 || finCount(s, i) < finCount(s, best))) best = i });
+    return best;
+  }
+  function finPick(s, ti, w, now) {
+    if (!s.fin) return "最終指名はまだ始まっていません。";
+    var t = finTurn(s); if (t < 0) return "最終指名は終わっています。";
+    if (ti !== "op" && Number(ti) !== t) return "いまは" + s.teams[t].name + "の番です。";
+    var k = s.list.indexOf(w); if (k < 0) return "その武器は流札リストにありません。";
+    s.list.splice(k, 1); s.lotNo++;
+    var p = finPriceOf(s);
+    s.teams[t].items.push({ w: w, p: p, no: s.lotNo, fin: 1 });
+    s.log.push({ no: s.lotNo, round: s.round, w: w, t: t, p: p, min: p, fin: 1 });
+    touch(s); return "";
+  }
+  function finCancel(s) {   // まだ誰も指名していなければ、最終指名に進む前に戻せる
+    if (!s.fin) return "最終指名は始まっていません。";
+    if (s.log.length && s.log[s.log.length - 1].fin) return "先に指名を取り消してください。";
+    var f = s.fin;
+    f.add.forEach(function (w) { var k = s.list.lastIndexOf(w); if (k >= 0) s.list.splice(k, 1); if (f.skip.indexOf(w) < 0) s.pool.push(w) });
+    s.batch.forEach(function (x) { if (x.st === "skip") x.st = "wait" });
+    s.fin = null; touch(s); return "";
   }
   function touch(s) { s.v++; s.done = finished(s) }
 
@@ -578,9 +669,10 @@ var AUC = (function () {
     rnd = rnd || Math.random;
     if (isOpen(s)) return "出品中の武器があります。";
     if (s.done) return "オークションは終了しています。";
+    if (s.fin || finReady(s)) return "抽選は終わりました。最終指名に進んでください。";
     if (waiting(s).length) {
       if (!stuck(s)) return "まだ出品していない抽選済みの武器があります。";
-      waiting(s).forEach(function (x) { x.st = "unsold"; if (s.cfg.unsold === "drop") s.dropped.push(x.w); else s.pool.push(x.w) });
+      waiting(s).forEach(function (x) { x.st = "unsold"; if (s.cfg.finPrice) s.list.push(x.w); else if (s.cfg.unsold === "drop") s.dropped.push(x.w); else s.pool.push(x.w) });
       if (!s.pool.length) { touch(s); return "" }
     }
     if (!s.pool.length) return "抽選できる武器が残っていません。";
@@ -590,7 +682,7 @@ var AUC = (function () {
       var f = s.fix[w];
       b.push({ w: w, min: typeof f === "number" && f > 0 ? f : randMin(s.cfg, rnd), st: "wait" });
     }
-    s.round++; s.batch = b; s.lot = null;
+    s.round++; s.batch = b; s.lot = null; s.drawn += b.length;
     (s.rounds = s.rounds || []).push({ r: s.round, items: b.map(function (x) { return { w: x.w, min: x.min } }) });
     touch(s); return "";
   }
@@ -599,6 +691,7 @@ var AUC = (function () {
     if (isOpen(s)) return "出品中の武器があります。";
     if (!s.batch.length || waiting(s).length !== s.batch.length) return "この回の武器をすでに出品しているため、やり直せません。";
     for (var i = 0; i < s.batch.length; i++) s.pool.push(s.batch[i].w);
+    s.drawn -= s.batch.length;
     s.batch = []; s.round--;
     if (s.rounds && s.rounds.length && s.rounds[s.rounds.length - 1].r === s.round + 1) s.rounds.pop();
     return draw(s, rnd);
@@ -607,6 +700,7 @@ var AUC = (function () {
   function open(s, now, w) {
     if (isOpen(s)) return "出品中の武器があります。";
     if (s.done) return "オークションは終了しています。";
+    if (s.fin || finReady(s)) return "足りないチームが残り1つになったため、出品は終わりました。最終指名に進んでください。";
     var wl = waiting(s), it = null;
     if (!wl.length) return "先に武器を抽選してください。";
     if (w == null || w === "") it = wl[0];
@@ -635,6 +729,7 @@ var AUC = (function () {
     if (amt < nd) return "現在は " + nd + "G 以上で入札できます。";
     if ((amt - L.min) % s.cfg.inc !== 0) return s.cfg.inc + "G 単位で入札してください。";
     var mx = maxBid(s, ti);
+    if (amt > mx && s.cfg.debt < 0) return "金額が大きすぎます。";
     if (amt > mx) return "入札できる上限は " + mx + "G です" + (s.cfg.reserve && s.cfg.maxItems - s.teams[ti].items.length > 1 ? "（残り枠の最低入札額を確保しています）。" : "。");
     L.price = amt; L.by = ti;
     L.bids.push({ t: ti, a: amt, at: now, x: proxy ? 1 : 0 });
@@ -654,7 +749,7 @@ var AUC = (function () {
     } else {
       L.st = "unsold";
       if (it) it.st = "unsold";
-      if (s.cfg.unsold === "drop") s.dropped.push(L.w); else s.pool.push(L.w);
+      if (s.cfg.finPrice) s.list.push(L.w); else if (s.cfg.unsold === "drop") s.dropped.push(L.w); else s.pool.push(L.w);
     }
     s.paused = false;
     touch(s);
@@ -679,12 +774,18 @@ var AUC = (function () {
   }
   function undo(s) {     // 直前の落札を取り消す（ポイントを返し、武器は出品待ちかプールへ）
     if (isOpen(s)) return "出品中は取り消せません。先に出品を締め切るか取り消してください。";
+    var last = s.log[s.log.length - 1];
+    if (last && last.fin) {   // 最終指名の取り消し：武器を流札リストに戻す
+      s.log.pop(); s.teams[last.t].items = s.teams[last.t].items.filter(function (x) { return x.no !== last.no });
+      s.list.push(last.w); touch(s); return "";
+    }
+    if (s.fin) return "先に最終指名を取り消してください。";
     var r = s.log.pop();
     if (!r) return "取り消せる落札がありません。";
     var tm = s.teams[r.t].items;
     for (var i = tm.length - 1; i >= 0; i--) if (tm[i].no === r.no) { tm.splice(i, 1); break }
     var it = batchItem(s, r.w, r.round);
-    if (it) { it.st = "wait"; delete it.t; delete it.p; delete it.mult } else s.pool.push(r.w);
+    if (it) { it.st = "wait"; delete it.t; delete it.p; delete it.mult } else { s.pool.push(r.w); if (s.cfg.finPrice) s.drawn-- }
     if (s.lot && s.lot.no === r.no) s.lot.st = "undone";
     touch(s); return "";
   }
@@ -700,6 +801,7 @@ var AUC = (function () {
   function assign(s, ti, mult, now, rnd) {
     rnd = rnd || Math.random;
     var L = s.lot;
+    if (s.cfg.finPrice) return "流札の武器は、最後の「最終指名」で選びます。";
     if (!L || L.st !== "unsold") return "割り当てられるのは、直前に流札になった武器だけです。";
     if (!(ti >= 0 && ti < s.teams.length)) return "チームが見つかりません。";
     if (full(s, ti)) return "そのチームは獲得上限に達しています。";
@@ -743,7 +845,8 @@ var AUC = (function () {
       teams: s.teams.map(function (t, i) {
         return { name: t.name, leader: t.leader, color: t.color, items: t.items, won: wonRound(s, i), budget: budgetOf(s, i), left: left(s, i), max: maxBid(s, i), adj: t.adj || 0 };
       }),
-      batch: s.batch, drawN: drawCount(s), stuck: stuck(s), poolN: s.pool.length, pool: admin ? s.pool : null, rounds: admin ? (s.rounds || []) : null, dropped: s.dropped,
+      batch: s.batch, drawN: drawCount(s), stuck: stuck(s), drawn: s.drawn || 0, list: s.list || [], finReady: finReady(s), finP: finPriceOf(s),
+      fin: s.fin ? { order: s.fin.order, add: s.fin.add, turn: finTurn(s) } : null, poolN: s.pool.length, pool: admin ? s.pool : null, rounds: admin ? (s.rounds || []) : null, dropped: s.dropped,
       lot: s.lot, log: s.log, need: need(s), me: me == null ? -1 : me,
       mt: s.mt || null, pts: s.teams.map(function (t, i) { return left(s, i) - (typeof MT !== "undefined" ? MT.deducted(s.mt, i) : 0) })
     };
@@ -751,6 +854,7 @@ var AUC = (function () {
 
   return {
     create: create, checkCfg: checkCfg, checkTeams: checkTeams, budgetOf: budgetOf, draw: draw, redraw: redraw, open: open, bid: bid, settle: settle, hammer: hammer,
+    finReady: finReady, finStart: finStart, finPick: finPick, finCancel: finCancel, finTurn: finTurn,
     cancel: cancel, undo: undo, assign: assign, affordMults: affordMults, pause: pause, resume: resume, adjust: adjust, view: view,
     left: left, maxBid: maxBid, wonRound: wonRound, drawCount: drawCount, stuck: stuck, need: need, full: full, isOpen: isOpen, waiting: waiting
   };
@@ -964,12 +1068,47 @@ var MT = (function () {
     for (var i = 0; i < mt.m.length; i++) if (mt.m[i].room === ROOMS[0] && !done(mt.m[i])) return i;
     return mt.cur || 0;
   }
+  /* 代表戦の結果を記録する。key＝「得点:同点チームの番号」、ord＝勝った順のチーム番号（空なら取り消し） */
+  function playoff(s, key, ord) {
+    var g = s.mt; if (!g) return "試合がまだありません。";
+    var ids = String(key || "").split(":")[1]; if (!ids) return "同点のチームが見つかりません。";
+    g.po = g.po || {};
+    if (!ord) { delete g.po[key]; s.v++; return "" }
+    var o = String(ord).split(",").map(Number);
+    if (o.length < 2 || o.some(function (x) { return !(x >= 0 && x < s.teams.length) }) || o.slice().sort(function (a, b) { return a - b }).join(",") !== ids) return "代表戦の結果が正しくありません。";
+    g.po[key] = o; s.v++; return "";
+  }
+  /* 順位：得点 → 直接対決（同点チームどうしの試合の勝ち数） → 全試合の勝ち数 → 代表戦。
+     score は得点の配列。返り値は上から順に {i, rank, why, key}（key があれば、代表戦をしないと決まらない同点） */
+  function ranking(mt, score) {
+    var win = score.map(function () { return 0 }), h = score.map(function () { return score.map(function () { return 0 }) });
+    if (mt) mt.m.forEach(function (m) { m.g.forEach(function (x) { if (!x.done) return; var w = x.win === "a" ? m.a : m.b, l = x.win === "a" ? m.b : m.a; win[w]++; h[w][l]++ }) });
+    var res = [];
+    function split(ids, val) {   // 値の大きい順の組に分ける
+      var g = {}; ids.forEach(function (i) { var v = val(i); (g[v] = g[v] || []).push(i) });
+      return Object.keys(g).map(Number).sort(function (a, b) { return b - a }).map(function (v) { return g[v] });
+    }
+    function put(ids, why) {
+      if (ids.length === 1) { res.push({ i: ids[0], rank: res.length + 1, why: why ? why(ids[0]) : "" }); return }
+      var sum = function (i, f) { return ids.reduce(function (n, j) { return n + (i === j ? 0 : f(i, j)) }, 0) };
+      var hw = function (i) { return sum(i, function (a, b) { return h[a][b] }) }, hl = function (i) { return sum(i, function (a, b) { return h[b][a] }) };
+      var g = split(ids, hw);
+      if (g.length > 1) { var tx = {}; ids.forEach(function (i) { tx[i] = "同点：直接対決 " + hw(i) + "勝" + hl(i) + "敗" }); g.forEach(function (x) { put(x, function (i) { return tx[i] }) }); return }
+      g = split(ids, function (i) { return win[i] });
+      if (g.length > 1) { g.forEach(function (x) { put(x, function (i) { return "同点：勝ち数 " + win[i] + "勝" }) }); return }
+      var key = score[ids[0]] + ":" + ids.slice().sort(function (a, b) { return a - b }).join(","), o = mt && mt.po && mt.po[key];
+      if (o) { o.forEach(function (i, n) { res.push({ i: i, rank: res.length + 1, why: "同点：代表戦 " + (o.length === 2 ? (n ? "負け" : "勝ち") : (n + 1) + "位"), po: key }) }); return }
+      var r = res.length + 1; ids.forEach(function (i) { res.push({ i: i, rank: r, why: why ? why(i) : "", key: key }) });
+    }
+    split(score.map(function (_, i) { return i }), function (i) { return score[i] }).forEach(function (g) { put(g, null) });
+    return res;
+  }
   function deducted(mt, ti) {
     var d = 0; if (!mt) return 0;
     mt.m.forEach(function (m) { m.g.forEach(function (x) { if (x.done) { var loser = x.win === "a" ? m.b : m.a; if (loser === ti) d += x.ded || 0 } }) });
     return d;
   }
-  return { mark: mark, needStart: needStart, RULES: RULES, ROOMS: ROOMS, SLOT_MS: SLOT_MS, init: init, setCfg: setCfg, spin: spin, pick: pick, pickRule: pickRule, rulePicker: rulePicker, ruleOpen: ruleOpen, restRules: restRules, result: result, fix: fix, reset: reset,
+  return { playoff: playoff, ranking: ranking, mark: mark, needStart: needStart, RULES: RULES, ROOMS: ROOMS, SLOT_MS: SLOT_MS, init: init, setCfg: setCfg, spin: spin, pick: pick, pickRule: pickRule, rulePicker: rulePicker, ruleOpen: ruleOpen, restRules: restRules, result: result, fix: fix, reset: reset,
     room: room, cur: cur, show: show, live: live, picker: picker, options: options, active: active, started: started, done: done, audIdx: audIdx, deducted: deducted };
 })();
 if (typeof module !== "undefined") module.exports = AUC;
@@ -1014,14 +1153,13 @@ const HASH = new URLSearchParams(location.hash.replace(/^#/, ""));
 const DEMO = HASH.has("leader-sample");   // リーダー画面のサンプル
 let MODE = DEMO || HASH.has("leader") ? "leader" : HASH.has("view") ? "watch" : "admin";
 let TOKEN = DEMO ? "sample" : HASH.get("leader") || "";
-const WATCH_FINAL = HASH.has("final");
 let API = API_URL || HASH.get("api") || "";
 
 /* ---------- 運営用の保存データ ---------- */
 const DEF = {
   tab: "setup",
   setup: {
-    teamCount: 4, teams: [], budget: 5000, inc: 10, minLo: 50, minHi: 300, maxItems: 4, drawN: 0, onePer: false, noTimer: false, reserve: true,
+    teamCount: 4, teams: [], budget: 5000, inc: 10, minLo: 50, minHi: 300, maxItems: 4, drawN: 0, onePer: false, noTimer: false, reserve: true, debtOn: true, debtMax: 0, finOn: true, finTotal: 0, finPrice: 0,
     openSec: 20, extSec: 10, unsold: "back", pick: false, excl: [], wlist: null, sheetAt: "", api: ""
   },
   run: null       // { mode: "remote"|"local", k, sid, tokens, s(ローカル進行のときの状態) }
@@ -1130,6 +1268,9 @@ async function act(action, extra = {}) {
     else if (action === "pause") m = AUC.pause(s, t);
     else if (action === "resume") m = AUC.resume(s, t);
     else if (action === "adjust") m = AUC.adjust(s, extra.ti, extra.d);
+    else if (action === "fin") m = AUC.finStart(s, rnd);
+    else if (action === "fincancel") m = AUC.finCancel(s);
+    else if (action === "fpick") m = AUC.finPick(s, "op", extra.w, t);
     else if (action === "pbid") m = AUC.bid(s, extra.ti, extra.amt, extra.lot, t, true);
     setV(localV());
     actMsg = m; save(); return render();
@@ -1160,7 +1301,7 @@ function hero(eb, title, sub) { $("heroEyebrow").textContent = eb; $("heroTitle"
 function render() {
   document.body.className = MODE;
   if (MODE === "leader") return renderLeader();
-  if (MODE === "watch") return WATCH_FINAL ? renderFinal() : V && V.mt && V.mt.show && V.mt.show !== "auction" ? renderWatchMatch() : renderWatch();
+  if (MODE === "watch") return V && V.mt && V.mt.show && V.mt.show !== "auction" ? renderWatchMatch() : renderWatch();
   if (A.run && !V && !isRemote()) setV(localV());
   if (A.tab !== "setup" && !A.run) A.tab = "setup";
   setTabs();
@@ -1195,7 +1336,10 @@ function ensureTeams() {
 function weaponList() { return A.setup.wlist || window.WDATA.weapons.map(w => ({ n: w.n, t: w.t, s: w.s, p: w.p, on: true, fix: null })) }
 function poolNames() { const ex = new Set(A.setup.excl); return weaponList().map(w => w.n).filter(n => !ex.has(n)) }
 function fixMap() { const f = {}; weaponList().forEach(w => { if (w.fix) f[w.n] = w.fix }); return f }
-function cfgOf(S) { return { budget: S.budget, inc: S.inc, minLo: S.minLo, minHi: S.minHi, maxItems: S.maxItems, onePer: !!S.onePer, noTimer: !!S.noTimer, reserve: S.reserve, openSec: S.openSec, extSec: S.extSec, unsold: S.unsold, pick: S.pick, drawN: S.drawN || 0 } }
+function cfgOf(S) { return { budget: S.budget, inc: S.inc, minLo: S.minLo, minHi: S.minHi, maxItems: S.maxItems, onePer: !!S.onePer, noTimer: !!S.noTimer, reserve: S.reserve, openSec: S.openSec, extSec: S.extSec, unsold: S.unsold, pick: S.pick, drawN: S.drawN || 0, debt: S.debtOn ? S.debtMax || -1 : 0, finPrice: S.finOn ? S.finPrice || -1 : 0, finTotal: S.finOn ? S.finTotal || 0 : 0 } }
+const finTotalOf = S => S.finTotal || S.teamCount * (S.maxItems + 1);
+/* 入札できる上限の表示（借金の上限がなければ「上限なし」） */
+const maxTxt = (v, t) => v.cfg.debt < 0 ? "入札の上限なし" : `入札できる上限 ${pt(t.max)}G`;
 
 /* スプレッドシートの「設定」「チーム」「武器リスト」を読み込む */
 async function loadSheet(quiet) {
@@ -1282,11 +1426,17 @@ function renderSetup() {
       </div>
       <label class="check"><input type="checkbox" id="noTimer" ${S.noTimer ? "checked" : ""}>時間無制限（残り秒数を使わず、運営が「今すぐ締め切る」で締め切る）</label>
       <label class="check"><input type="checkbox" id="onePer" ${S.onePer ? "checked" : ""}>1回の抽選で落札できるのは1チーム1つまで（落札したチームは次の抽選まで参加できない）</label>
-      <p class="hint">${S.drawN ? `1回の抽選で、毎回 ${S.drawN}個の武器を選びます（残りの武器が少ないときは、あるだけ）。${S.onePer && S.drawN > S.teamCount ? `「1チーム1つまで」がオンなので、1回に落札されるのは最大 ${S.teamCount}個です。全チームが落札したら、残りは出品せずに次の抽選へ進めます。` : ""}` : `1回の抽選で選ぶ武器の数は、チーム数と同じ ${S.teamCount}個です（獲得上限に達したチームがあれば、その分だけ減ります）。`}</p>
-      <label class="check"><input type="checkbox" id="reserve" ${S.reserve ? "checked" : ""}>残り枠の最低入札額（下限）を確保する</label>
-      <div class="seg"><span class="h4">流札（入札なし）の武器</span>
+      <p class="hint">${S.drawN ? `1回の抽選で、毎回 ${S.drawN}個の武器を選びます（残りが少ないときは、あるだけ）。${S.onePer && S.drawN > S.teamCount ? `「1チーム1つまで」がオンなので、1回に落札されるのは最大 ${S.teamCount}個です。全チームが落札したら、残りは出品せずに次の抽選へ進めます。` : ""}` : `1回の抽選で選ぶ武器の数は、チーム数と同じ ${S.teamCount}個です${S.finOn ? "" : "（獲得上限に達したチームがあれば、その分だけ減ります）"}。`}</p>
+      <div class="debtset"><label class="check"><input type="checkbox" id="debtOn" ${S.debtOn ? "checked" : ""}>借金を認める（残りGが0未満になる額でも入札できる）</label>
+        ${S.debtOn ? `<label class="field"><span>借金の上限（G）</span><input type="number" min="1" step="100" data-num="debtMax" value="${S.debtMax || ""}" placeholder="上限なし" inputmode="numeric"></label>` : ""}</div>
+      ${S.debtOn ? `<p class="hint">借金はマイナスのまま最終結果の得点に引き継がれます。${S.debtMax ? "上限まで借りたチームは、最低入札額を払えず、獲得上限まで落札できないことがあります。" : ""}</p>` : ""}
+      ${S.debtOn && !S.debtMax ? "" : `<label class="check"><input type="checkbox" id="reserve" ${S.reserve ? "checked" : ""}>残り枠の最低入札額（下限）を確保する</label>`}
+      <div class="debtset"><label class="check"><input type="checkbox" id="finOn" ${S.finOn ? "checked" : ""}>抽選の合計を決めて、足りない分は最後に指名する（最終指名）</label></div>
+      ${S.finOn ? `<div class="debtset"><label class="field"><span>抽選の合計（個）</span><input type="number" min="1" step="1" data-num="finTotal" value="${S.finTotal || ""}" placeholder="自動（${S.teamCount * (S.maxItems + 1)}）" inputmode="numeric"></label>
+        <label class="field"><span>最終指名の価格（G）</span><input type="number" min="1" step="50" data-num="finPrice" value="${S.finPrice || ""}" placeholder="平均落札額" inputmode="numeric"></label></div>
+      <p class="hint">抽選は合計 ${finTotalOf(S)}個で終わります（${finRounds(S)}）。合計が空欄なら「チーム数 × 獲得上限 ＋ チーム数」です。流札の武器は抽選に戻さず、${S.maxItems}個に足りないチームが、残りGの少ない順に1個ずつ、${S.finPrice ? `1個 ${pt(S.finPrice)}G` : `平均落札額（${pt(S.minHi)}G を下回らない）`}で選びます。足りないチームが残り1つになった時点でも、最終指名に進みます。</p>` : `<div class="seg"><span class="h4">流札（入札なし）の武器</span>
         <button class="chip" data-unsold="back" aria-pressed="${S.unsold === "back"}">あとの抽選に戻す</button>
-        <button class="chip" data-unsold="drop" aria-pressed="${S.unsold === "drop"}">出品から外す</button></div>
+        <button class="chip" data-unsold="drop" aria-pressed="${S.unsold === "drop"}">出品から外す</button></div>`}
       <div class="seg"><span class="h4">抽選した武器の出品順</span>
         <button class="chip" data-pick="0" aria-pressed="${!S.pick}">抽選の順</button>
         <button class="chip" data-pick="1" aria-pressed="${!!S.pick}">運営が選ぶ</button></div>
@@ -1303,7 +1453,7 @@ function renderSetup() {
     <p class="hint">武器種を押すと、その種類をまとめて出品／除外します。下の武器を押すと1つずつ切り替わります（取り消し線＝出品しない）。${S.wlist ? "スプレッドシートの「出品」のチェックが初期状態です。" : ""}</p>
     <div class="seg"><span class="h4">表示</span><button class="chip" data-wf="" aria-pressed="${!wFilter}">すべて</button>${types.map(t => `<button class="chip" data-wf="${esc(t)}" aria-pressed="${wFilter === t}">${esc(t)}</button>`).join("")}</div>
     <div class="wgrid">${tiles}</div>
-    ${pool.length < need ? `<p class="error">出品武器（${pool.length}）が「チーム数 × 獲得上限」（${need}）より少ないため、全チームが上限まで落札する前に終わります。</p>` : ""}
+    ${pool.length < need ? `<p class="error">出品武器（${pool.length}）が「チーム数 × 獲得上限」（${need}）より少ないため、全チームが上限まで落札する前に終わります。</p>` : S.finOn && pool.length < finTotalOf(S) ? `<p class="error">出品武器（${pool.length}）が、抽選の合計（${finTotalOf(S)}個）より少なくなっています。</p>` : ""}
   </section>
 
   <div class="ctrl" style="margin-top:20px">
@@ -1325,7 +1475,9 @@ function renderSetup() {
   document.querySelectorAll("[data-tlead]").forEach(el => el.oninput = () => { S.teams[+el.dataset.tlead].leader = el.value; save() });
   document.querySelectorAll("[data-tbud]").forEach(el => el.onchange = () => { const v = Math.round(Number(el.value)); S.teams[+el.dataset.tbud].budget = el.value !== "" && v > 0 ? v : null; save(); render() });
   document.querySelectorAll("[data-num]").forEach(el => el.onchange = () => { const v = Math.round(Number(el.value)); S[el.dataset.num] = isFinite(v) ? v : 0; save(); render() });
-  $("reserve").onchange = e => { S.reserve = e.target.checked; save(); render() };
+  $("finOn").onchange = e => { S.finOn = e.target.checked; save(); render() };
+  $("debtOn").onchange = e => { S.debtOn = e.target.checked; save(); render() };
+  if ($("reserve")) $("reserve").onchange = e => { S.reserve = e.target.checked; save(); render() };
   $("noTimer").onchange = e => { S.noTimer = e.target.checked; save(); render() };
   $("onePer").onchange = e => { S.onePer = e.target.checked; save(); render() };
   if (S.noTimer) document.querySelectorAll('[data-num="openSec"],[data-num="extSec"]').forEach(el => { el.disabled = true; el.closest(".field").style.opacity = .45 });
@@ -1368,7 +1520,7 @@ async function start(force) {
     const b = await call({ action: "init", k, sid, pw: opPw(), force: force ? "1" : "", data: JSON.stringify({ cfg, teams, pool, fix }) });
     if (b.error === "pass") return opLock("パスワードが変わっています。もう一度入れてください。");
     if (!b.ok) { startErr = b.msg || "開始できませんでした。"; startExists = b.error === "exists"; return render() }
-    A.run = { mode: "remote", k, sid, tokens: teams.map(t => t.token), oldGs: !!(cfg.drawN && b.s && b.s.cfg.drawN !== cfg.drawN) };
+    A.run = { mode: "remote", k, sid, tokens: teams.map(t => t.token), oldGs: [cfg.drawN && b.s && b.s.cfg.drawN !== cfg.drawN ? "1回に抽選する数" : "", cfg.debt && b.s && b.s.cfg.debt !== cfg.debt ? "借金" : "", cfg.finPrice && b.s && b.s.cfg.finPrice !== cfg.finPrice ? "最終指名" : ""].filter(Boolean).join("」「") };
     V = null; seenRound = null; seenKey = null; applyServer(b); lastV = -1; A.tab = "auction"; save(); render(); window.scrollTo({ top: 0 }); pollSoon(1500);
   } catch (e) {
     startErr = "受付（Apps Script）と通信できませんでした。URL と、ウェブアプリのアクセス設定が「全員」になっているかを確認してください。";
@@ -1376,9 +1528,40 @@ async function start(force) {
   }
 }
 
+/* ---------- 最終指名 ---------- */
+let finSel = "", finBusy = false, finMsg = "";
+function finRounds(S) { const n = S.drawN || S.teamCount, t = finTotalOf(S), r = Math.floor(t / n), m = t % n; return m ? `${n}個 × ${r}回 ＋ 最後に${m}個` : `${n}個 × ${r}回` }
+/* op＝運営（どのチームの番でも代わりに選べる）、me＝リーダーのチーム番号 */
+function finHTML(v, { op = false, me = -1 } = {}) {
+  const f = v.fin, p = v.finP, chip = i => `<span class="tchip" style="${tc(v.teams[i])}">${esc(v.teams[i].name)}</span>`;
+  if (v.done) return `<section class="panel finbox"><div class="panel-head"><h2>最終指名</h2><span class="hint">終了しました</span></div><p>全チームの武器が決まりました。</p></section>`;
+  const t = v.teams[f.turn], mine = f.turn === me, can = op || mine;
+  if (!v.list.includes(finSel) || !can) finSel = "";
+  const order = f.order.map(i => { const k = v.cfg.maxItems - v.teams[i].items.length; return `<li class="${i === f.turn ? "on" : ""} ${k ? "" : "off"}">${chip(i)}<small>${k ? `あと${k}個` : "決定"}・残り ${pt(v.teams[i].left)}G</small></li>` }).join("");
+  return `<section class="panel finbox"><div class="panel-head"><h2>最終指名</h2><span class="hint">流札リストから、1個 ${pt(p)}G${v.cfg.finPrice < 0 ? "（平均落札額）" : ""}</span></div>
+    <ol class="finorder">${order}</ol>
+    <p class="mturn">${mine ? "<b>あなたのチームの番です。</b>武器を1個選んでください。" : `${chip(f.turn)} が選んでいます`}</p>
+    <div class="fingrid">${v.list.map(w => { const x = wOf(w), tag = can ? "button" : "div"; return `<${tag} class="fincard ${finSel === w ? "sel" : ""}" ${can ? `data-finw="${esc(w)}" aria-pressed="${finSel === w}"` : ""}>${wIcon(w)}<b>${esc(w)}</b><small>${esc(x.t)}${f.add.includes(w) ? "・追加抽選" : ""}</small><span class="kits">${kit(IMG.s[x.s], "サブ")}${kit(IMG.p[x.p], "スペシャル")}</span></${tag}>` }).join("")}</div>
+    ${can ? `<button class="btn primary" id="finGo" data-busy ${finSel && !finBusy ? "" : "disabled data-off=1"}>${finSel ? `「${esc(finSel)}」を ${pt(p)}G で${op ? esc(t.name) + "に決定" : "指名する"}` : "武器を選んでください"}</button>${t.left - p < 0 ? `<p class="debtnote">指名すると残りは <b>${pt(t.left - p)}G</b> になります（借金）</p>` : ""}` : ""}
+    ${finMsg ? `<p class="error">${esc(finMsg)}</p>` : ""}</section>`;
+}
+function bindFin(op) {
+  document.querySelectorAll("[data-finw]").forEach(b => b.onclick = () => { finSel = finSel === b.dataset.finw ? "" : b.dataset.finw; finMsg = ""; render() });
+  if ($("finGo")) $("finGo").onclick = async () => {
+    const w = finSel; if (!w || finBusy) return; finSel = "";
+    if (op) return act("fpick", { w });
+    finBusy = true; $("finGo").disabled = true; finMsg = "";
+    try { const b = await call({ action: "lfpick", t: TOKEN, w }); if (b.s) applyServer(b); if (!b.ok) finMsg = b.msg || "指名できませんでした。" }
+    catch (e) { finMsg = "通信できませんでした。もう一度押してください。" }
+    finBusy = false; lastV = V ? V.v : lastV; render(); pollSoon(600);
+  };
+}
+const drawNote = v => v.cfg.finPrice ? `抽選 ${v.drawn} / ${v.cfg.finTotal} 個 ・ 流札 ${v.list.length} 個${v.cfg.finPrice < 0 && !v.fin ? ` ・ 最終指名の価格 いまは${pt(v.finP)}G` : ""}` : `抽選前の武器 ${v.poolN} 個`;
+
 /* ---------- 共通の部品 ---------- */
 function lotHTML(v, opts = {}) {
   const L = v.lot;
+  if (v.finReady && (!L || L.st !== "sold")) return `<section class="lot"><div class="lot-top"><b>LOT —</b><span class="pill">待機中</span></div><div class="lot-empty"><b>まもなく最終指名です</b>獲得数が足りないチームが、流札リストから選びます。</div></section>`;
   if (!L || L.st === "cancel" || L.st === "undone") {
     const wl = AUC_waiting(v);
     const msg = v.done ? ["オークション終了", "すべての出品が終わりました。"]
@@ -1433,8 +1616,8 @@ function batchHTML(v, clickable) {
   const anim = animKey && animKey === batchKey(v);
   return `<div class="batch ${anim ? "anim" : ""}" id="batch">${v.batch.map((b, i) => {
     const t = b.t != null ? v.teams[b.t] : null;
-    const stTxt = b.st === "open" ? `<span class="bs open">出品中</span>` : b.st === "sold" ? `<span class="bs sold" style="${tc(t)}">${esc(t.name)} ${pt(b.p)}G${b.mult ? `（割当×${b.mult}）` : ""}</span>` : b.st === "unsold" ? `<span class="bs">流札</span>` : `<span class="bs wait">出品待ち</span>`;
-    const can = clickable && b.st === "wait" && !(v.lot && v.lot.st === "open");
+    const stTxt = b.st === "open" ? `<span class="bs open">出品中</span>` : b.st === "sold" ? `<span class="bs sold" style="${tc(t)}">${esc(t.name)} ${pt(b.p)}G${b.mult ? `（割当×${b.mult}）` : ""}</span>` : b.st === "unsold" ? `<span class="bs">流札</span>` : b.st === "skip" ? `<span class="bs">出品なし</span>` : `<span class="bs wait">出品待ち</span>`;
+    const can = clickable && !v.finReady && b.st === "wait" && !(v.lot && v.lot.st === "open");
     const tag = can ? "button" : "div";
     return `<${tag} class="bcard ${b.st}" ${can ? `data-openw="${esc(b.w)}" title="${esc(b.w)} を出品する"` : ""} style="--d:${i}">
       <span class="ix">${i + 1}</span>
@@ -1479,13 +1662,13 @@ function teamsHTML(v, me = -1) {
     const slots = [];
     for (let k = 0; k < v.cfg.maxItems; k++) {
       const it = t.items[k];
-      slots.push(it ? `<li>${wIcon(it.w)}<span class="n">${esc(it.w)}</span><span class="p">${pt(it.p)}G${it.mult ? `<small class="asg">割当</small>` : ""}</span></li>` : `<li class="empty">—</li>`);
+      slots.push(it ? `<li>${wIcon(it.w)}<span class="n">${esc(it.w)}</span><span class="p">${pt(it.p)}G${it.mult ? `<small class="asg">割当</small>` : it.fin ? `<small class="asg">指名</small>` : ""}</span></li>` : `<li class="empty">—</li>`);
     }
     const full = t.items.length >= v.cfg.maxItems;
     return `<article class="team ${leading === i ? "lead" : ""} ${me === i ? "me" : ""}" style="${tc(t)}">
       <h3><span>${esc(t.name)}</span>${leading === i ? `<span class="badge">最高額</span>` : t.won && !full ? `<span class="badge won">この回は落札済み</span>` : t.leader ? `<small>${esc(t.leader)}</small>` : ""}</h3>
-      <div class="tstat"><span class="lft">${pt(t.left)}<i>G</i></span><span class="cnt">${t.items.length} / ${v.cfg.maxItems}</span>
-        <span class="mx">${t.budget && t.budget !== v.cfg.budget ? `初期 ${pt(t.budget)}G・` : ""}${full ? "獲得上限に達しました" : `入札できる上限 ${pt(t.max)}G`}${t.adj ? `・調整 ${t.adj > 0 ? "−" : "+"}${pt(Math.abs(t.adj))}G` : ""}</span></div>
+      <div class="tstat"><span class="lft">${pt(t.left)}<i>G</i>${t.left < 0 ? `<em class="debt">借金中</em>` : ""}</span><span class="cnt">${t.items.length} / ${v.cfg.maxItems}</span>
+        <span class="mx">${t.budget && t.budget !== v.cfg.budget ? `初期 ${pt(t.budget)}G・` : ""}${full ? "獲得上限に達しました" : maxTxt(v, t)}${t.adj ? `・調整 ${t.adj > 0 ? "−" : "+"}${pt(Math.abs(t.adj))}G` : ""}</span></div>
       <ul class="items">${slots.join("")}</ul></article>`;
   }).join("");
 }
@@ -1500,7 +1683,7 @@ function nameChips(list) {
 }
 function factsFor(v) {
   const sold = v.log.length, cap = v.teams.length * v.cfg.maxItems;
-  setFacts([[`${sold}<small style="font-size:14px"> / ${cap}</small>`, "落札"], [`第${v.round}回`, "抽選"], [v.poolN, "抽選前の武器"], [`${pt(v.cfg.minLo)}〜${pt(v.cfg.minHi)}G`, "最低入札額"], [pt(v.cfg.inc) + "G", "刻み幅"]]);
+  setFacts([[`${sold}<small style="font-size:14px"> / ${cap}</small>`, "落札"], [`第${v.round}回`, "抽選"], v.cfg.finPrice ? [`${v.drawn}<small style="font-size:14px"> / ${v.cfg.finTotal}</small>`, "抽選した武器"] : [v.poolN, "抽選前の武器"], [`${pt(v.cfg.minLo)}〜${pt(v.cfg.minHi)}G`, "最低入札額"], [pt(v.cfg.inc) + "G", "刻み幅"]]);
 }
 function showLot(v) { return v.lot && v.lot.st !== "cancel" && v.lot.st !== "undone" }
 
@@ -1528,13 +1711,18 @@ function renderAuction() {
   const L = v.lot, open = L && L.st === "open", wl = AUC_waiting(v);
   hero("トップ › オークション", v.done ? "オークション終了" : "オークション", isRemote() ? "抽選した武器を1つずつ出品します。各チームのリーダーは自分のチームのURLから入札します。" : "この画面だけで進行しています。各チームの入札は「代理入札」から入力します。");
   factsFor(v);
-  $("headActions").innerHTML = `${connHTML()}<a class="btn sm" href="${esc(watchURL())}" target="auctionWatch" data-pop>観客用画面を開く</a>`;
+  $("headActions").innerHTML = `${connHTML()}<a class="btn sm" href="${esc(watchURL())}" target="auctionWatch">観客用画面を開く</a>`;
 
   const ctrl = [];
-  if (!open && !v.done) {
+  if (v.fin && !v.done) {
+    if (!v.log.length || !v.log[v.log.length - 1].fin) ctrl.push(`<button class="btn" data-a="fincancel" data-busy>最終指名を取り消す</button>`);
+  } else if (v.finReady) {
+    const lack = v.teams.filter(t => t.items.length < v.cfg.maxItems);
+    ctrl.push(`<button class="btn primary" data-a="fin" data-busy>最終指名へ進む</button><span class="hint">${lack.length === 1 ? `足りないチームが${esc(lack[0].name)}だけになりました。${wl.length ? `まだ出品していない ${wl.length}個は除きます。` : ""}` : `合計 ${v.drawn}個の抽選が終わりました。`}</span>`);
+  } else if (!open && !v.done) {
     if (wl.length && v.stuck) {   // 「1チーム1つまで」で全チームが落札ずみ：残りは出品しても誰も入札できない
-      const rest = v.poolN + (v.cfg.unsold === "drop" ? 0 : wl.length);
-      ctrl.push(`<button class="btn primary" data-a="draw" data-busy>${rest ? `次の抽選へ（武器を${Math.min(v.drawN, rest)}個）` : "オークションを終える"}</button><span class="hint">入札できる全チームがこの回で落札しました。残り${wl.length}個は出品せず、${v.cfg.unsold === "drop" ? "出品から外します" : "あとの抽選に戻します"}。</span>`);
+      const fin = v.cfg.finPrice, rest = fin ? v.poolN : v.poolN + (v.cfg.unsold === "drop" ? 0 : wl.length);
+      ctrl.push(`<button class="btn primary" data-a="draw" data-busy>${rest ? `次の抽選へ（武器を${Math.min(v.drawN, rest)}個）` : "オークションを終える"}</button><span class="hint">入札できる全チームがこの回で落札しました。残り${wl.length}個は出品せず、${fin ? "流札リストに入れます" : v.cfg.unsold === "drop" ? "出品から外します" : "あとの抽選に戻します"}。</span>`);
     } else if (wl.length) {
       if (!v.cfg.pick) ctrl.push(`<button class="btn primary" data-a="open" data-busy>次の出品へ（${esc(wl[0].w)}）</button>`);
       if (wl.length === v.batch.length) ctrl.push(`<button class="btn" data-a="redraw" data-busy>抽選をやり直す</button>`);
@@ -1547,7 +1735,7 @@ function renderAuction() {
     if (L.dl) ctrl.push(v.paused ? `<button class="btn" data-a="resume" data-busy>再開する</button>` : `<button class="btn" data-a="pause" data-busy>一時停止</button>`);
     ctrl.push(`<button class="btn" data-a="cancel" data-busy title="入札をなかったことにして、出品待ちに戻します">出品を取り消す</button>`);
   }
-  if (!open && v.log.length) ctrl.push(`<button class="btn" data-a="undo" data-busy title="直前の落札を取り消し、ポイントを返して武器を出品待ちに戻します">直前の落札を取り消す</button>`);
+  if (!open && v.log.length && !(v.fin && !v.log[v.log.length - 1].fin)) ctrl.push(`<button class="btn" data-a="undo" data-busy title="直前の落札を取り消し、ポイントを返して武器を戻します">${v.log[v.log.length - 1].fin ? "直前の指名を取り消す" : "直前の落札を取り消す"}</button>`);
 
   const proxy = open && !v.paused ? `<div class="panel"><div class="panel-head"><span class="h4">代理入札（運営が入力）</span></div>
       <div class="seg">${v.teams.map((t, i) => `<button class="chip" data-pt="${i}" aria-pressed="${proxyTeam === i}" ${t.items.length >= v.cfg.maxItems || L.by === i || t.won || t.max < v.need ? "disabled" : ""} style="${tc(t)}"><span class="sw"></span>${esc(t.name)}</button>`).join("")}</div>
@@ -1555,7 +1743,7 @@ function renderAuction() {
         <button class="btn sm primary" id="proxyGo" data-busy ${proxyTeam < 0 ? "disabled data-off=1" : ""}>このチームとして入札</button>
         <span class="hint">次は ${pt(v.need)}G 以上・${pt(v.cfg.inc)}G 単位</span></div></div>` : "";
 
-  const unsold = L && L.st === "unsold" && !v.done ? (() => {
+  const unsold = L && L.st === "unsold" && !v.done && !v.cfg.finPrice ? (() => {
     const opts = v.teams.map((t, i) => ({ t, i, ok: AUCx_afford(v, i) }));
     if (asgTeam >= 0 && !opts[asgTeam].ok.length) asgTeam = -1;
     const okm = asgTeam >= 0 ? opts[asgTeam].ok : [];
@@ -1568,19 +1756,19 @@ function renderAuction() {
         <span class="hint">割り当てない場合は、そのまま次へ進めます（流札の扱いの設定どおり）。払えない倍率は選べません。</span></div></div>`;
   })() : "";
 
-  const oldGs = A.run && A.run.oldGs ? `<p class="error">受付（Code.gs）が古いため、「1回に抽選する数」が反映されていません（チーム数と同じ数になります）。新しい Code.gs に貼り替え、「デプロイを管理」→「新バージョン」で公開し直してから、開始し直してください。</p>` : "";
+  const oldGs = A.run && A.run.oldGs ? `<p class="error">受付（Code.gs）が古いため、「${esc(A.run.oldGs)}」の設定が反映されていません。新しい Code.gs に貼り替え、「デプロイを管理」→「新バージョン」で公開し直してから、開始し直してください。</p>` : "";
   const urls = isRemote() && v.lotNo === 0 ? `<section class="panel sharecall"><div class="panel-head"><div><h2>リーダー画面を送りましょう</h2><p class="hint">チームごとの専用URLができました。始める前に、各リーダーに送ってください。</p></div><button class="btn primary" id="shareNow">リーダー画面を共有</button></div></section>` : "";
 
   $("app").innerHTML = `${oldGs}${urls}
     <section class="panel drawbox">
-      <div class="panel-head"><h2>${v.round ? `第${v.round}回の抽選` : "抽選"}</h2><div class="seg"><span class="hint">${v.cfg.pick && wl.length && !open ? "出品する武器を押してください" : `抽選前の武器 ${v.poolN} 個`}</span>${imgButtons(v, v.round)}</div></div>
+      <div class="panel-head"><h2>${v.round ? `第${v.round}回の抽選` : "抽選"}</h2><div class="seg"><span class="hint">${v.cfg.pick && wl.length && !open ? "出品する武器を押してください" : drawNote(v)}</span>${imgButtons(v, v.round)}</div></div>
       ${batchHTML(v, true)}
     </section>
     <div class="ctrl" style="margin:14px 0">${ctrl.join("")}</div>
     ${actMsg ? `<p class="error" style="margin-bottom:12px">${esc(actMsg)}</p>` : ""}
     <div class="board">
       <div style="display:grid;gap:14px">
-        ${lotHTML(v)}
+        ${v.fin ? finHTML(v, { op: true }) : lotHTML(v)}
         ${unsold}
         ${proxy}
         ${showLot(v) ? `<div class="panel"><span class="h4">この出品の入札履歴</span>${bidsHTML(v)}</div>` : ""}
@@ -1588,6 +1776,7 @@ function renderAuction() {
       <section class="teams" aria-label="チーム">${teamsHTML(v)}</section>
     </div>
     <div class="sec">
+      ${v.cfg.finPrice && !v.fin ? `<details class="box"><summary>流札リスト<small>${v.list.length} 個（最終指名で選べます）</small></summary><div class="in">${nameChips(v.list)}</div></details>` : ""}
       <details class="box"><summary>抽選前の武器<small>${v.poolN} 個${v.dropped.length ? `・外した武器 ${v.dropped.length} 個` : ""}</small></summary><div class="in">${nameChips(v.pool)}
         ${v.dropped.length ? `<span class="h4">出品から外した武器（流札）</span>${nameChips(v.dropped)}` : ""}</div></details>
       <details class="box"><summary>予算の調整<small>ペナルティやボーナスなど、必要なときだけ</small></summary><div class="in">
@@ -1609,7 +1798,7 @@ function renderAuction() {
   document.querySelectorAll("[data-adj]").forEach(b => b.onclick = () => act("adjust", { ti: +b.dataset.adj, d: +b.dataset.d }));
   if ($("shareNow")) $("shareNow").onclick = () => shareSet(true);
   if (open && proxyAmt && Number(proxyAmt) < v.need) proxyAmt = "";
-  bindImgButtons(); runDrawAnim(); tick();
+  bindFin(true); bindImgButtons(); runDrawAnim(); tick();
 }
 function copyText(text) {
   if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
@@ -1619,7 +1808,7 @@ function copyText(text) {
 /* ---------- 運営：結果 ---------- */
 let resRound = 0;
 function resultText(v) {
-  return v.teams.map(t => `【${t.name}】残り ${pt(t.left)}G\n` + (t.items.length ? t.items.map(it => `・${it.w}　${pt(it.p)}G${it.mult ? `（流札・運営割当 ×${it.mult}）` : ""}`).join("\n") : "・（なし）")).join("\n\n");
+  return v.teams.map(t => `【${t.name}】残り ${pt(t.left)}G\n` + (t.items.length ? t.items.map(it => `・${it.w}　${pt(it.p)}G${it.mult ? `（流札・運営割当 ×${it.mult}）` : it.fin ? "（最終指名）" : ""}`).join("\n") : "・（なし）")).join("\n\n");
 }
 function renderResult() {
   const v = V;
@@ -1655,9 +1844,9 @@ function renderWatch() {
   const v = V;
   if (!v) { $("app").innerHTML = `<div class="lot" style="margin-top:20px"><div class="lot-empty"><b>まもなく開始します</b>${conn.err ? esc(conn.err) : "受付に接続しています…"}</div></div>`; return }
   $("app").innerHTML = `
-    <section class="panel drawbox" style="margin-top:20px"><div class="panel-head"><h2>${v.round ? `第${v.round}回の抽選` : "抽選"}</h2><span class="hint">抽選前の武器 ${v.poolN} 個</span></div>${batchHTML(v, false)}</section>
+    <section class="panel drawbox" style="margin-top:20px"><div class="panel-head"><h2>${v.round ? `第${v.round}回の抽選` : "抽選"}</h2><span class="hint">${drawNote(v)}</span></div>${batchHTML(v, false)}</section>
     <div class="board" style="margin-top:20px">
-      <div style="display:grid;gap:14px">${lotHTML(v)}
+      <div style="display:grid;gap:14px">${v.fin ? finHTML(v) : lotHTML(v)}
         ${showLot(v) ? `<div class="panel"><span class="h4">入札履歴</span>${bidsHTML(v)}</div>` : ""}</div>
       <section class="teams" aria-label="チーム">${teamsHTML(v)}</section></div>`;
   flashPrice = false; runDrawAnim(); tick();
@@ -1691,17 +1880,17 @@ function renderLeader() {
     bindLeaderMatch(); return;
   }
   $("app").innerHTML = `
-    <div class="lv-bar" style="${tc(t)}"><b>${esc(t.name)}</b><span>残り <em>${pt(t.left)}</em>G</span><span>獲得 <em>${t.items.length}</em>/ ${v.cfg.maxItems}</span><button class="lv-help" id="guideBtn" aria-controls="guide">？使い方</button></div>
+    <div class="lv-bar" style="${tc(t)}"><b>${esc(t.name)}</b><span>残り <em>${pt(t.left)}</em>G${t.left < 0 ? "（借金中）" : ""}</span><span>獲得 <em>${t.items.length}</em>/ ${v.cfg.maxItems}</span><button class="lv-help" id="guideBtn" aria-controls="guide">？使い方</button></div>
     ${tabs}<div style="display:grid;gap:14px">
       ${guideHTML(v, t)}
-      ${lotHTML(v, { me })}
+      ${v.fin ? finHTML(v, { me }) : lotHTML(v, { me })}
       <div id="pad"></div>
-      <section class="panel drawbox"><div class="panel-head"><span class="h4">${v.round ? `第${v.round}回の抽選` : "抽選"}</span><span class="hint">抽選前 ${v.poolN} 個</span></div>${batchHTML(v, false)}</section>
+      <section class="panel drawbox"><div class="panel-head"><span class="h4">${v.round ? `第${v.round}回の抽選` : "抽選"}</span><span class="hint">${drawNote(v)}</span></div>${batchHTML(v, false)}</section>
       ${showLot(v) ? `<div class="panel"><span class="h4">入札履歴</span>${bidsHTML(v)}</div>` : ""}
       <section class="teams" aria-label="チーム">${teamsHTML(v, me)}</section>
     </div>`;
   flashPrice = false;
-  padMemo = ""; lvPaintPad(); runDrawAnim(); tick();
+  padMemo = ""; lvPaintPad(); bindFin(false); runDrawAnim(); tick();
   bindLeaderMatch();
   const gd = $("guide");
   gd.ontoggle = () => { guideOpen = gd.open; try { localStorage.setItem(GUIDE_KEY, "1") } catch (e) { } };
@@ -1716,21 +1905,26 @@ function guideHTML(v, t) {
   // 説明文は、開始時に「準備」で決めた設定（v.cfg・v.teams）から作る
   const n = c.drawN || v.teams.length, multi = c.maxItems > 1, varied = v.teams.some(x => x.budget !== v.teams[0].budget);
   const hi = c.minLo + Math.floor((c.minHi - c.minLo) / c.inc) * c.inc;   // 刻み幅で実際に出る最大額
-  const first = t.budget - (c.reserve ? c.minLo * (c.maxItems - 1) : 0);
+  const first = t.budget + (c.debt > 0 ? c.debt : 0) - (c.reserve ? c.minLo * (c.maxItems - 1) : 0);
   const timer = c.noTimer || !(c.openSec > 0) ? "時間制限はありません。運営が締め切った時点で、最高額のチームが落札します。"
     : `出品から <b>${c.openSec}秒</b> で締め切ります。残り${c.extSec}秒を切ってから入札が入ると、残り時間が <b>${c.extSec}秒</b> に戻ります。時間切れの時点で最高額のチームが落札します。`;
   const order = n < 2 ? "" : c.pick ? "どの武器から出品するかは、運営が選びます。" : "出品は、抽選で並んだ番号の順です。";
   const rules = [
     `あなたのチームの初期ポイントは <b>${pt(t.budget)}G</b> です${varied ? "（初期ポイントはチームごとに違います）" : "（全チーム同じ）"}。`,
     `1チームが落札できるのは <b>${c.maxItems}個まで</b>です。`,
-    c.drawN ? `1回の抽選で選ばれる武器は、毎回 <b>${n}個</b>です（残りの武器が少ないときは、あるだけ）。` : `1回の抽選で選ばれる武器は、チーム数と同じ <b>${n}個</b>です（獲得上限に達したチームなどがあれば、その分だけ減ります）。`,
-    c.onePer ? `<b>1回の抽選で落札できるのは1チーム1つまで</b>です。その回で落札したら、次の抽選まで入札できません。${n > v.teams.length ? `全チームが落札したら、残った武器は出品されず、${c.unsold === "drop" ? "このオークションにはもう出ません" : "あとの抽選に戻ります"}。` : ""}`
+    c.drawN ? `1回の抽選で選ばれる武器は、毎回 <b>${n}個</b>です（残りが少ないときは、あるだけ）。` : `1回の抽選で選ばれる武器は、チーム数と同じ <b>${n}個</b>です${c.finPrice ? "" : "（獲得上限に達したチームなどがあれば、その分だけ減ります）"}。`,
+    c.finPrice ? `抽選は、<b>合計 ${c.finTotal}個</b>で終わります。` : "",
+    c.onePer ? `<b>1回の抽選で落札できるのは1チーム1つまで</b>です。その回で落札したら、次の抽選まで入札できません。${n > v.teams.length ? `全チームが落札したら、残った武器は出品されず、${c.finPrice ? "流札リストに入ります" : c.unsold === "drop" ? "このオークションにはもう出ません" : "あとの抽選に戻ります"}。` : ""}`
       : multi ? `同じ回の抽選で、1チームが<b>2つ以上落札してもかまいません</b>（獲得上限まで）。` : "",
     `武器の<b>最低入札額</b>は、${hi > c.minLo ? `抽選のときに <b>${pt(c.minLo)}〜${pt(hi)}G</b> の範囲でランダムに決まります` : `<b>${pt(c.minLo)}G</b> です`}（運営が個別に金額を決めた武器は、その額です）。`,
     `入札は <b>${inc}G 単位</b>です。すでに入札があるときは「今の最高額＋${inc}G」以上から入札できます。`,
-    c.reserve && multi ? `「入札できる上限」は、残りGから <b>残りの枠の分の最低額（1枠 ${pt(c.minLo)}G）</b>を引いた額です。あなたのチームの最初の上限は ${pt(first)}G です。` : `「入札できる上限」は、残りGと同じです。${multi ? "使いすぎると、残りの枠を落札できなくなることがあります。" : ""}`,
-    `誰も入札しなかった武器は<b>流札</b>になり、${c.unsold === "drop" ? "<b>もう出品されません</b>" : "<b>あとの抽選でもう一度出る</b>ことがあります"}。ただし、運営が「最低入札額 × 1〜10倍」を支払わせてチームに割り当てることもあります。`,
-    `入札で使わなかった <b>残りG は、そのまま最終結果の得点</b>になります（試合で負けると減点）。`
+    c.debt < 0 ? `<b>借金ができます</b>。残りGより高い額でも入札でき、金額の上限はありません。落札すると残りGはマイナスになります。`
+      : c.debt > 0 ? `<b>借金は ${pt(c.debt)}G まで</b>できます。「入札できる上限」は、残りGに ${pt(c.debt)}G を足した額です${c.reserve && multi ? `（残りの枠の分の最低額、1枠 ${pt(c.minLo)}G は差し引きます）。あなたのチームの最初の上限は ${pt(first)}G です` : ""}。`
+      : c.reserve && multi ? `「入札できる上限」は、残りGから <b>残りの枠の分の最低額（1枠 ${pt(c.minLo)}G）</b>を引いた額です。あなたのチームの最初の上限は ${pt(first)}G です。` : `「入札できる上限」は、残りGと同じです。${multi ? "使いすぎると、残りの枠を落札できなくなることがあります。" : ""}`,
+    c.finPrice ? `誰も入札しなかった武器は<b>流札リスト</b>に入り、抽選には戻りません。`
+      : `誰も入札しなかった武器は<b>流札</b>になり、${c.unsold === "drop" ? "<b>もう出品されません</b>" : "<b>あとの抽選でもう一度出る</b>ことがあります"}。ただし、運営が「最低入札額 × 1〜10倍」を支払わせてチームに割り当てることもあります。`,
+    c.finPrice ? `抽選がすべて終わるか、${c.maxItems}個に足りないチームが残り1つになると、<b>最終指名</b>に移ります。足りないチームが、<b>残りGの少ない順</b>に1個ずつ、流札リストから <b>${c.finPrice < 0 ? "平均落札額" : `1個 ${pt(c.finPrice)}G`}</b> で選びます。${c.maxItems}個そろうまで繰り返します。${c.finPrice < 0 ? `平均落札額は、最終指名に移った時点での、全チームの落札額の平均です（${inc}G 単位に四捨五入、<b>${pt(c.minHi)}G を下回りません</b>）。` : ""}` : "",
+    `入札で使わなかった <b>残りG は、そのまま最終結果の得点</b>になります（試合で負けると減点）。${c.debt ? "<b>借金はマイナスの得点</b>として引き継がれます。" : ""}`
   ].filter(Boolean);
   return `<details class="box guide" id="guide" ${guideOpen ? "open" : ""}><summary>使い方ガイド<small>はじめての方はお読みください</small></summary><div class="in">
     <ol class="gsteps">
@@ -1756,6 +1950,8 @@ let padMemo = "";
 function padState() {
   const v = V, me = ROLE.me, t = v.teams[me], L = v.lot;
   if (v.done) return { k: "done" };
+  if (v.fin) return { k: "fin" };
+  if (v.finReady) return { k: "finready" };
   if (!L || L.st !== "open") return { k: "wait" };
   if (t.items.length >= v.cfg.maxItems) return { k: "full" };
   if (t.won) return { k: "won" };
@@ -1772,12 +1968,14 @@ function lvPaintPad() {
     if (amtLot !== L.no || amt < v.need) { amt = v.need; amtLot = L.no }
     amt = Math.min(amt, t.max);
   }
-  const key = [ps.k, L && L.no, v.need, t.max, amt, lvBusy, lvMsg].join("|");
+  const key = [ps.k, L && L.no, v.need, t.max, t.left, amt, lvBusy, lvMsg].join("|");
   if (key === padMemo) return;
   padMemo = key;
   const msg = lvMsg ? `<p class="msg ${lvMsgOk ? "lead" : ""}" style="${lvMsgOk ? "" : "color:var(--down)"}">${esc(lvMsg)}</p>` : "";
   const simple = (m, cls = "") => `<div class="bidpad"><p class="msg ${cls}">${m}</p>${msg}</div>`;
   if (ps.k === "done") return pad.innerHTML = simple("オークションは終了しました。");
+  if (ps.k === "fin") return pad.innerHTML = msg ? simple("") : "";
+  if (ps.k === "finready") return pad.innerHTML = simple("まもなく最終指名が始まります…");
   if (ps.k === "wait") return pad.innerHTML = simple(AUC_waiting(v).length && !v.stuck ? "次の出品を待っています…" : "次の抽選を待っています…");
   if (ps.k === "full") return pad.innerHTML = simple(`獲得上限（${v.cfg.maxItems}個）に達したため、入札はありません。`);
   if (ps.k === "won") return pad.innerHTML = simple("この回の抽選ではすでに落札したため、次の抽選まで入札できません。");
@@ -1791,7 +1989,7 @@ function lvPaintPad() {
         <input type="number" id="aIn" value="${amt}" step="${inc}" inputmode="numeric" aria-label="入札額"><button id="aUp" aria-label="${inc}G 上げる" ${amt + inc > t.max ? "disabled" : ""}>＋</button></div>
       <div class="quick">${[inc, inc * 5, inc * 10, inc * 50].map(d => `<button data-q="${d}" ${amt + d > t.max ? "disabled" : ""}>+${pt(d)}</button>`).join("")}</div>
       <button class="bidgo" id="bidGo" ${lvBusy ? "disabled" : ""}>${lvBusy ? "送信中…" : `${pt(amt)}G で入札する`}</button>
-      <p class="lim">次は ${pt(v.need)}G 以上 ・ あなたの上限 ${pt(t.max)}G</p>${msg}</div>`;
+      <p class="lim">次は ${pt(v.need)}G 以上 ・ ${v.cfg.debt < 0 ? "入札の上限なし" : `あなたの上限 ${pt(t.max)}G`}</p>${t.left - amt < 0 ? `<p class="debtnote">落札すると残りは <b>${pt(t.left - amt)}G</b> になります（借金）</p>` : ""}${msg}</div>`;
   const setAmt = x => { lvMsg = ""; amt = Math.max(v.need, Math.min(t.max, x)); padMemo = ""; lvPaintPad() };
   $("aDown").onclick = () => setAmt(amt - inc);
   $("aUp").onclick = () => setAmt(amt + inc);
@@ -1886,7 +2084,7 @@ const IMG_TOP = 172;
 function roundsOf(v) { return (v.rounds || []).map(r => r.r) }
 function roundDone(v, r) { return r < v.round || (r === v.round && (v.stuck || !AUC_waiting(v).length) && !(v.lot && v.lot.st === "open")) }
 function lotResult(v, r, w) {   // その回のその武器がどうなったか
-  if (r === v.round) { const b = (v.batch || []).find(x => x.w === w); if (b) return b.st === "sold" ? { t: b.t, p: b.p, mult: b.mult } : b.st === "unsold" ? { unsold: true } : null }
+  if (r === v.round) { const b = (v.batch || []).find(x => x.w === w); if (b) return b.st === "sold" ? { t: b.t, p: b.p, mult: b.mult } : b.st === "unsold" ? { unsold: true } : b.st === "skip" ? { skip: true } : null }
   const l = v.log.find(x => x.round === r && x.w === w);
   return l ? { t: l.t, p: l.p, mult: l.mult } : { unsold: true };
 }
@@ -1952,7 +2150,7 @@ async function drawRoundPNG(v, r) {
       g.fillStyle = AC.sub; font(g, 14); g.textAlign = "center"; g.fillText("流札（入札なし）", x + cw / 2, fy + 12); g.textAlign = "left";
       ribbon(g, x, y, cw, "流札", "#6b7280", "#fff");
     } else {
-      g.fillStyle = AC.sub; font(g, 13, 700); g.textAlign = "center"; g.fillText("入札受付前", x + cw / 2, fy + 12); g.textAlign = "left";
+      g.fillStyle = AC.sub; font(g, 13, 700); g.textAlign = "center"; g.fillText(res && res.skip ? "出品なし" : "入札受付前", x + cw / 2, fy + 12); g.textAlign = "left";
     }
   });
   return c;
@@ -1979,7 +2177,7 @@ async function drawStatusPNG(v, r) {
     // 残りポイント（入札可能額の表示風）
     const py = y + 70;
     g.fillStyle = "#f7f8fa"; rr(g, x + 12, py, cw - 24, 104, 8); g.fill();
-    g.fillStyle = AC.sub; font(g, 12, 700); g.fillText("残りポイント", x + 24, py + 22);
+    g.fillStyle = AC.sub; font(g, 12, 700); g.fillText(left < 0 ? "残りポイント（借金中）" : "残りポイント", x + 24, py + 22);
     g.fillStyle = AC.accent; font(g, 42); const ls = pt(left); g.fillText(ls, x + 24, py + 68);
     const lw = g.measureText(ls).width; g.fillStyle = AC.ink; font(g, 16); g.fillText("G", x + 28 + lw, py + 68);
     g.fillStyle = AC.sub; font(g, 12, 700); g.fillText(`初期 ${pt(t.budget || v.cfg.budget)}G ・ 使用 ${pt(used)}G`, x + 24, py + 92);
@@ -2040,7 +2238,7 @@ async function loadFinal() {
   FIN.busy = false;
   if (finalShown()) render();
 }
-function finalShown() { return (MODE === "admin" && A.tab === "final") || (MODE === "watch" && (WATCH_FINAL || (V && V.mt && V.mt.show === "final"))) }
+function finalShown() { return (MODE === "admin" && A.tab === "final") || (MODE === "watch" && V && V.mt && V.mt.show === "final") }
 setInterval(() => { if (finalShown() && Date.now() - FIN.at > 20000) loadFinal() }, 3000);
 const RULE_ORDER = ["ガチエリア", "ガチヤグラ", "ガチホコバトル", "ガチアサリ"];
 /* 順位：ツールの試合（V.mt）から計算。武器の使用はスプレッドシートの「武器使用」シート */
@@ -2056,8 +2254,7 @@ function calcFinal(v, d) {
     games.push(g);
   }));
   teams.forEach(t => { if (t.score == null) t.score = (t.left || 0) - t.ded });
-  const rank = teams.slice().sort((a, b) => b.score - a.score || a.ded - b.ded || b.win - a.win);
-  rank.forEach((t, k) => t.rank = k > 0 && t.score === rank[k - 1].score ? rank[k - 1].rank : k + 1);
+  const rank = MT.ranking(mt, teams.map(t => t.score)).map(r => Object.assign(teams[r.i], { rank: r.rank, why: r.why, key: r.key, po: r.po }));
   const by = {}; teams.forEach(t => by[t.name] = t);
   const usage = teams.map(t => {
     const rows = (d.usage || []).filter(u => u.team === t.name);
@@ -2071,21 +2268,31 @@ function calcFinal(v, d) {
   const done = games.filter(g => g.st === "done").length;
   return { teams, rank, games, usage, warn, done, total: games.length };
 }
+const poSel = {};   // 代表戦の結果を選んでいる途中（3チーム以上のとき）
 function renderFinal() {
   const ro = MODE === "watch";
   const mult = V && V.mt ? V.mt.cfg.mult : 5;
-  hero("トップ › 最終結果", "最終結果", `得点 ＝ オークションの残りG − 負けた試合の減点（勝ったチームが進めたカウント × 倍率）。試合の結果は「試合」タブで入力します。`);
-  $("headActions").innerHTML = ro ? connHTML() : `<a class="btn sm" href="${esc(finalWatchURL())}" target="auctionWatch" data-pop>観客用に開く</a>`;
+  hero("トップ › 最終結果", "最終結果", `得点 ＝ オークションの残りG − 負けた試合の減点（勝ったチームが進めたカウント × 倍率）。試合の結果は「試合」タブで入力します。${ro ? "" : "観客画面に映すときは、「試合」タブの「最終結果を出す」を押します。"}`);
+  $("headActions").innerHTML = ro ? connHTML() : `${connHTML()}<a class="btn sm" href="${esc(watchURL())}" target="auctionWatch">観客用画面を開く</a>`;
   if (!V) { setFacts([]); $("app").innerHTML = `<div class="panel"><p class="hint">${ro ? "受付に接続しています…" : "オークションを開始すると表示されます。"}</p></div>`; return }
   if (hasApi() && !FIN.data && !FIN.busy && !FIN.err) loadFinal();
   const R = calcFinal(V, FIN.data);
-  const top = R.rank[0];
-  setFacts([[`${R.done}<small style="font-size:14px"> / ${R.total}</small>`, "試合終了"], [top ? esc(top.name) : "—", R.done === R.total && R.total ? "優勝" : "現在1位"], [top ? pt(top.score) + "G" : "—", "1位の得点"]]);
+  const top = R.rank[0], fin = R.total && R.done === R.total, topTie = !!(top && top.key);
+  // 直接対決・勝ち数でも並んだチーム（全試合が終わってから代表戦）
+  const ties = [], mine = ro ? null : poSel;
+  if (fin) R.rank.forEach(t => { const k = t.key || t.po; if (!k) return; let g = ties.find(x => x.k === k); if (!g) ties.push(g = { k, rank: t.rank, done: !!t.po, ts: [] }); g.ts.push(t) });
+  setFacts([[`${R.done}<small style="font-size:14px"> / ${R.total}</small>`, "試合終了"], [top ? topTie ? R.rank.filter(t => t.rank === 1).length + "チーム" : esc(top.name) : "—", topTie ? fin ? "同点・代表戦で決定" : "が同点で1位" : fin ? "優勝" : "現在1位"], [top ? pt(top.score) + "G" : "—", "1位の得点"]]);
   const chip = t => `<span class="tchip" style="${tc(t)}">${esc(t.name)}</span>`;
   const table = `<div class="panel"><div class="panel-head"><h2>順位</h2><div class="seg">${ro ? "" : `<button class="btn sm" id="finPng">順位を画像で保存</button>`}</div></div>
     <div class="ftable-wrap"><table class="ftable"><thead><tr><th>順位</th><th>チーム</th><th class="r">オークション残りG</th><th class="r">減点</th><th class="r">得点</th><th class="c">勝敗</th><th class="c">試合</th></tr></thead><tbody>
-    ${R.rank.map(t => `<tr class="${t.rank === 1 ? "first" : ""}"><td class="rk">${t.rank}</td><td>${chip(t)}</td><td class="r num">${pt(t.left)}G</td><td class="r num minus">${t.ded ? "−" + pt(t.ded) : "0"}</td><td class="r num score">${pt(t.score)}G</td><td class="c num">${t.win}勝 ${t.lose}敗</td><td class="c num">${t.played} / ${t.games}</td></tr>`).join("")}
-    </tbody></table></div></div>`;
+    ${R.rank.map(t => `<tr class="${t.rank === 1 ? "first" : ""}"><td class="rk">${t.rank}</td><td>${chip(t)}${t.why ? `<small class="fwhy">${esc(t.why)}</small>` : ""}</td><td class="r num">${pt(t.left)}G</td><td class="r num minus">${t.ded ? "−" + pt(t.ded) : "0"}</td><td class="r num score">${pt(t.score)}G</td><td class="c num">${t.win}勝 ${t.lose}敗</td><td class="c num">${t.played} / ${t.games}</td></tr>`).join("")}
+    </tbody></table></div><p class="hint">同点のときは、直接対決 → 全試合の勝ち数 → 1試合の代表戦 の順で決めます。</p></div>${ties.map(g => {
+      if (g.done) return ro ? "" : `<div class="panel tiebox"><span class="h4">${g.rank}位の代表戦</span><p>${g.ts.map(chip).join(" ＞ ")}</p><button class="linkbtn" data-poclr="${esc(g.k)}">代表戦の結果を取り消す</button></div>`;
+      if (ro) return `<div class="panel tiebox"><p><b>${g.rank}位が同点です</b>　${g.ts.map(chip).join(" ")}　代表戦で決めます</p></div>`;
+      const sel = (mine && mine[g.k]) || [];
+      return `<div class="panel tiebox"><span class="h4">${g.rank}位が同点です（直接対決・勝ち数も同じ）</span><p>${g.ts.length === 2 ? "1試合の代表戦をして、勝ったチームを押してください。" : "代表戦をして、順位の高いチームから順に押してください。"}${g.rank > 1 ? "行わない場合は、同じ順位のままにします。" : ""}</p>
+        <div class="ctrl">${g.ts.map(t => `<button class="btn" data-po="${esc(g.k)}" data-ti="${t.i}" data-busy ${sel.includes(t.i) ? "disabled data-off=1" : ""}>${sel.includes(t.i) ? sel.indexOf(t.i) + 1 + "位 " : ""}${esc(t.name)}${g.ts.length === 2 ? " の勝ち" : ""}</button>`).join("")}${sel.length ? `<button class="linkbtn" data-posel="${esc(g.k)}">選び直す</button>` : ""}</div></div>`;
+    }).join("")}`;
   const rules = [...RULE_ORDER.filter(r => R.games.some(g => g.rule === r)), ...(R.games.some(g => !g.rule) ? [null] : [])];
   const gamesHTML = R.games.length ? `<details class="box" open><summary>試合結果<small>${R.done} / ${R.total} 試合</small></summary><div class="in">
     ${rules.map(r => `<div class="rule-block"><span class="h4">${r ? esc(r) : "ルール未定"}</span><ul class="games">${R.games.filter(g => g.rule === r).map(g => {
@@ -2101,10 +2308,18 @@ function renderFinal() {
       <div class="tstat"><span class="mx">使用したプレイヤー：${u.players.length ? esc(u.players.join("、")) : "まだいません"}</span></div></article>`).join("")}
     </div><p class="hint">「武器使用」シートに、チーム・プレイヤー・使用した獲得武器・試合No を1行ずつ入力します（20秒ごとに読み直します）。</p></div></details>` : "";
   const warnHTML = R.warn.length ? `<div class="panel warnbox"><span class="h4">確認が必要な入力</span><ul>${R.warn.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>` : "";
-  $("app").innerHTML = table + warnHTML + `<div class="sec">${gamesHTML}${useHTML}</div>`;
+  $("app").innerHTML = (actMsg && !ro ? `<p class="error" style="margin:10px 0">${esc(actMsg)}</p>` : "") + table + warnHTML + `<div class="sec">${gamesHTML}${useHTML}</div>`;
   if ($("finPng")) $("finPng").onclick = e => saveFinalPNG(R, e.target);
+  document.querySelectorAll("[data-po]").forEach(b => b.onclick = async () => {
+    const k = b.dataset.po, all = ties.find(g => g.k === k).ts.map(t => t.i), sel = poSel[k] = [...(poSel[k] || []), +b.dataset.ti];
+    const rest = all.filter(i => !sel.includes(i));
+    if (rest.length > 1) return render();
+    delete poSel[k]; await mact("m_po", { key: k, ord: [...sel, ...rest].join(",") });
+    if (/不明な操作/.test(actMsg)) { actMsg = "受付（Code.gs）が古いため、代表戦の結果を記録できません。新しい Code.gs に貼り替え、「デプロイを管理」→「新バージョン」で公開し直してください。"; render() }
+  });
+  document.querySelectorAll("[data-posel]").forEach(b => b.onclick = () => { delete poSel[b.dataset.posel]; render() });
+  document.querySelectorAll("[data-poclr]").forEach(b => b.onclick = () => mact("m_po", { key: b.dataset.poclr, ord: "" }));
 }
-function finalWatchURL() { return location.href.split("#")[0] + "#view&final" + (API_URL ? "" : "&api=" + encodeURIComponent(API)) }
 async function saveFinalPNG(R, btn) {
   const old = btn.textContent; btn.disabled = true; btn.textContent = "画像を作っています…";
   try {
@@ -2123,7 +2338,8 @@ async function saveFinalPNG(R, btn) {
       g.fillStyle = t.rank === 1 ? AC.gold : t.rank === 2 ? "#9aa6b4" : t.rank === 3 ? "#b8743f" : "#e5e7eb"; g.beginPath(); g.arc(x + 46, y + rowH / 2, 22, 0, Math.PI * 2); g.fill();
       g.fillStyle = t.rank <= 3 ? "#fff" : AC.ink; font(g, 20); g.textAlign = "center"; g.fillText(String(t.rank), x + 46, y + rowH / 2 + 7); g.textAlign = "left";
       g.fillStyle = col.bg; rr(g, x + 110, y + 18, 14, rowH - 36, 4); g.fill();
-      g.fillStyle = AC.ink; const nl = fitLines(g, t.name, 360, 24, 14); drawLines(g, { px: nl.px, w: nl.w, lines: [nl.lines.join("")] }, x + 136, y + rowH / 2 + 8, 0);
+      g.fillStyle = AC.ink; const nl = fitLines(g, t.name, 360, 24, 14); drawLines(g, { px: nl.px, w: nl.w, lines: [nl.lines.join("")] }, x + 136, y + rowH / 2 + (t.why ? -1 : 8), 0);
+      if (t.why) { g.fillStyle = AC.sub; font(g, 13, 700); g.fillText(t.why, x + 136, y + rowH / 2 + 21) }
       g.textAlign = "right";
       g.fillStyle = AC.ink; font(g, 20, 700); g.fillText(pt(t.left) + "G", x + 640, y + rowH / 2 + 7);
       g.fillStyle = AC.accent; g.fillText(t.ded ? "−" + pt(t.ded) : "0", x + 800, y + rowH / 2 + 7);
@@ -2169,6 +2385,7 @@ async function mact(action, extra = {}) {
     else if (action === "m_room") m = MT.room(s, i, extra.room, extra.slot);
     else if (action === "m_cur") m = MT.cur(s, i);
     else if (action === "m_show") m = MT.show(s, extra.v);
+    else if (action === "m_po") m = MT.playoff(s, extra.key, extra.ord);
     else if (action === "m_live") m = MT.live(s, i, extra.on === "1", t);
     setV(localV()); actMsg = m; save(); return render();
   }
@@ -2305,7 +2522,7 @@ function mShowLabel(v, s) {
 }
 function renderMatch() {
   const v = V;
-  $("headActions").innerHTML = `${connHTML()}<a class="btn sm" href="${esc(watchURL())}" target="auctionWatch" data-pop>観客用画面を開く</a>`;
+  $("headActions").innerHTML = `${connHTML()}<a class="btn sm" href="${esc(watchURL())}" target="auctionWatch">観客用画面を開く</a>`;
   if (!v) { hero("トップ › 試合", "試合", ""); $("app").innerHTML = `<p class="hint">受付から状態を読み込んでいます…</p>`; return }
   const mt = v.mt;
   if (!mt) {
@@ -2560,7 +2777,10 @@ function demoCall(p) {
   }
   let msg = "";
   AUC.settle(DS, t);
-  if (p.action === "bid") { msg = AUC.bid(DS, 0, Number(p.amt), Number(p.lot), t, false); if (!msg) { dLast = t; dRival = Math.random() < .6 ? t + 3000 + Math.random() * 3000 : 0 } }
+  if (p.action === "lfpick") { msg = AUC.finPick(DS, 0, p.w, t); dWait = t + 3000 }
+  else if (DS.fin && !DS.done) { if (AUC.finTurn(DS) !== 0 && t >= dWait) { AUC.finPick(DS, "op", DS.list[Math.floor(Math.random() * DS.list.length)], t); dWait = t + 3000 } }
+  else if (AUC.finReady(DS)) { if (t >= dWait) { AUC.finStart(DS, rnd); dWait = t + 3000 } }
+  else if (p.action === "bid") { msg = AUC.bid(DS, 0, Number(p.amt), Number(p.lot), t, false); if (!msg) { dLast = t; dRival = Math.random() < .6 ? t + 3000 + Math.random() * 3000 : 0 } }
   else if (AUC.isOpen(DS)) {
     const L = DS.lot;
     if (dRival && t >= dRival) { dRival = 0; const nd = AUC.need(DS), c = DS.teams.map((_, i) => i).filter(i => i && i !== L.by && !AUC.full(DS, i) && !AUC.wonRound(DS, i) && AUC.maxBid(DS, i) >= nd); if (L.by <= 0 && c.length) { AUC.bid(DS, c[Math.floor(Math.random() * c.length)], nd, L.no, t, false); dLast = t } }
@@ -2574,17 +2794,6 @@ function demoCall(p) {
   if (!DS) return demoCall({ action: "state" });
   return Promise.resolve(JSON.parse(JSON.stringify({ ok: !msg, msg, now: t, admin: false, me: 0, s: AUC.view(DS, 0, false) })));
 }
-
-/* ---------- 観客画面はポップアップ（別ウィンドウ）で開く。開いていれば同じウィンドウを使い回す ---------- */
-document.addEventListener("click", e => {
-  const l = e.target.closest && e.target.closest("a[data-pop]");
-  if (!l || e.ctrlKey || e.metaKey || e.shiftKey) return;   // Ctrl / Cmd / Shift を押しながらなら普通のリンクとして開く
-  const sw = screen.availWidth || 1280, sh = screen.availHeight || 720;
-  const w = Math.min(1280, sw), h = Math.min(720, sh);
-  const x = (screen.availLeft || 0) + Math.max(0, Math.round((sw - w) / 2)), y = (screen.availTop || 0) + Math.max(0, Math.round((sh - h) / 2));
-  const p = window.open(l.href, l.target || "auctionWatch", `popup=yes,width=${w},height=${h},left=${x},top=${y}`);
-  if (p) { e.preventDefault(); try { p.focus() } catch (_) { } }   // ブロックされたときは、リンクの通常の動き（新しいタブ）に任せる
-});
 
 /* ---------- 運営パスワード：運営画面を開いたときに聞く（同じタブで再読み込みしたときは聞き直さない） ---------- */
 const PW_KEY = "splat-auction-pw";
@@ -2635,7 +2844,6 @@ function boot() {
     if (A.run) poll();
     return;
   }
-  if (MODE === "watch" && WATCH_FINAL) { render(); poll(); loadFinal(); return }
   if (MODE === "watch" && !hasApi()) {
     // 同じブラウザで運営画面がローカル進行しているとき
     const read = () => { const a = load(); setV(a.run && a.run.s ? AUC.view(a.run.s, -1, false) : null); conn = { ok: true, err: "", at: Date.now() }; lastV = -1; render() };
