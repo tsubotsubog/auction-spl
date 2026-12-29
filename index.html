@@ -474,12 +474,12 @@
   .wfit { display: grid; gap: 12px; padding: 12px 0 }
   .wfit .panel { padding: 10px 14px } .wfit .panel-head { margin-bottom: 6px } .wfit .panel-head h2 { font-size: 18px }
   .wfit .batch { grid-template-columns: repeat(var(--bn), minmax(0,1fr)); gap: 8px }
-  body.watch .wfit .bcard { grid-template-columns: 56px minmax(0,1fr); padding: 7px 9px; column-gap: 9px }
-  body.watch .wfit .bcard .bimg { width: 56px; height: 56px } body.watch .wfit .bcard .bimg img { width: 50px; height: 50px }
+  body .wfit .bcard { grid-template-columns: 56px minmax(0,1fr); padding: 7px 9px; column-gap: 9px }
+  body .wfit .bcard .bimg { width: 56px; height: 56px } body .wfit .bcard .bimg img { width: 50px; height: 50px }
   .wfit .bcard .bt { display: none }
   .wmid { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px } .wmid.two { grid-template-columns: minmax(0,1fr) 300px }
   .wfit .lot-top { padding: 7px 16px } .wfit .lot-empty { padding: 16px } .wfit .lot-body { padding: 12px 16px; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); align-items: center }
-  body.watch .wfit .lot-w { grid-template-columns: 112px minmax(0,1fr) } body.watch .wfit .lot-w .big { width: 112px; height: 112px }
+  body .wfit .lot-w { grid-template-columns: 112px minmax(0,1fr) } body .wfit .lot-w .big { width: 112px; height: 112px }
   .wfit .lot-w h2 { font-size: 26px } .wfit .price .v { font-size: 46px } .wfit .cd .v { font-size: 42px } .wfit .cd .v.manual { font-size: 15px } .wfit .bar { width: 120px }
   .wbids { position: relative; min-height: 120px } .wbids .in { position: absolute; inset: 10px 14px; overflow: hidden; display: grid; grid-template-rows: auto minmax(0,1fr) } .wbids .bids { max-height: none; align-content: start }
   .wfit .teams { grid-template-columns: repeat(var(--tn), minmax(0,1fr)); gap: 12px }
@@ -487,6 +487,17 @@
   .wfit.many .team h3 { font-size: 14px; padding: 4px 12px } .wfit.many .tstat { padding: 4px 12px 0 } .wfit.many .tstat .lft { font-size: 21px } .wfit.many .tstat .mx { display: none }
   .wfit.many .items { padding: 3px 12px 7px; gap: 2px } .wfit.many .items li { font-size: 12.5px } .wfit.many .items li img, .wfit.many .items li .noimg, .wfit.many .items li.empty::before { width: 24px; height: 24px }
   .wfit .fingrid { max-height: none }
+  /* 運営のオークション画面（3チーム以上・横幅900px以上） */
+  body.admin.fit .hero { display: none }
+  body.admin.fit .site-head .wrap { max-width: 1400px; flex-wrap: nowrap; gap: 14px; padding-block: 7px }
+  body.admin.fit .site-head .brand, body.admin.fit .head-actions > * { white-space: nowrap } body.admin.fit .head-actions { flex-wrap: nowrap; margin-left: auto } body.admin.fit .conn { min-width: 0 }
+  @media (max-width: 1320px) { body.admin.fit .site-head .brand small { display: none } body.admin.fit .site-head .brand { font-size: 16px } body.admin.fit .tabs button { padding-inline: 11px } }
+  @media (max-width: 1180px) { body.admin.fit .site-head .wrap { flex-wrap: wrap } }
+  body.admin .wfit { gap: 10px; padding: 10px 0 14px }
+  .wfit .actrl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center } .wfit .actrl .sum { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--fg-2) } .wfit > .error { margin: 0 }
+  .wfit .sharecall h2 { font-size: 16px } .wfit .sharecall .hint { font-size: 12px } .wfit .sharecall .panel-head { margin: 0 } .wfit .sharecall { padding-block: 6px }
+  body.admin .wfit .drawbox .panel-head { margin-bottom: 4px } body.admin .wfit .drawbox .btn { min-height: 32px; padding-block: 2px }
+  .wfit .pxbar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 7px 14px } .wfit .pxbar .panel-head { margin: 0 } .wfit .pxbar .proxy { gap: 6px } .wfit .pxbar input { width: 96px }
 </style>
 </head>
 <body>
@@ -1428,6 +1439,7 @@ function render() {
   ({ auction: renderAuction, result: renderResult, match: renderMatch, final: renderFinal }[A.tab] || renderSetup)();
   if (sel) { const n = document.querySelector(sel); if (n && n !== document.activeElement) { n.focus({ preventScroll: true }); const q = n.value; n.value = ""; n.value = q } }
   shareBtn(); shareRender();
+  if (MODE === "admin") fitWatch();   // ヘッダーのボタンが出そろってから高さを合わせる
 }
 /* 描き直さずに更新できる部分（タイマー・接続表示） */
 function paint() {
@@ -1774,7 +1786,7 @@ function runDrawAnim() {
       el.innerHTML = `<img src="${IMG.w[n]}" alt="">`; bn.textContent = n; bt.textContent = wOf(n).t; em.textContent = pt(randMin());
     }, 80);
   });
-  setTimeout(() => { if (animKey === myKey) { animKey = ""; animRound = 0 } if (MODE === "watch") fitWatch() }, 1100 + reels.length * 550 + 300);
+  setTimeout(() => { if (animKey === myKey) { animKey = ""; animRound = 0 } if (MODE !== "leader") fitWatch() }, 1100 + reels.length * 550 + 300);
 }
 
 function teamsHTML(v, me = -1) {
@@ -1880,13 +1892,25 @@ function renderAuction() {
   const oldGs = A.run && A.run.oldGs ? `<p class="error">受付（Code.gs）が古いため、「${esc(A.run.oldGs)}」の設定が反映されていません。新しい Code.gs に貼り替え、「デプロイを管理」→「新バージョン」で公開し直してから、開始し直してください。</p>` : "";
   const urls = isRemote() && v.lotNo === 0 ? `<section class="panel sharecall"><div class="panel-head"><div><h2>リーダー画面を送りましょう</h2><p class="hint">チームごとの専用URLができました。始める前に、各リーダーに送ってください。</p></div><button class="btn primary" id="shareNow">リーダー画面を共有</button></div></section>` : "";
 
-  $("app").innerHTML = `${oldGs}${urls}
+  const fit = v.teams.length >= 3 && innerWidth >= FIT_W, nT = v.teams.length, bids = showLot(v) && !v.fin;
+  if (fit) document.body.classList.add("fit");
+  const drawHead = `<div class="panel-head"><h2>${v.round ? `第${v.round}回の抽選` : "抽選"}</h2><div class="seg"><span class="hint">${v.cfg.pick && wl.length && !open ? "出品する武器を押してください" : drawNote(v)}</span>${imgButtons(v, v.round)}</div></div>`;
+  const errMsg = actMsg ? `<p class="error" style="margin-bottom:12px">${esc(actMsg)}</p>` : "";
+  const top = fit ? `<div class="wfit ${nT > 4 ? "many" : ""}" style="--tn:${nT > 4 ? Math.ceil(nT / 2) : nT};--bn:${Math.min(8, Math.max(1, (v.batch || []).length))}">
+      ${oldGs}${urls}
+      <section class="panel drawbox">${drawHead}${v.fin ? "" : batchHTML(v, true)}</section>
+      <div class="actrl">${ctrl.join("")}<span class="sum">落札 ${v.log.length} / ${nT * v.cfg.maxItems} ・ 最低 ${pt(v.cfg.minLo)}〜${pt(v.cfg.minHi)}G ・ 刻み ${pt(v.cfg.inc)}G</span></div>
+      ${errMsg}
+      <div class="wmid ${bids ? "two" : ""}">${v.fin ? finHTML(v, { op: true }) : lotHTML(v)}${bids ? `<div class="panel wbids"><div class="in"><span class="h4">この出品の入札履歴</span>${bidsHTML(v)}</div></div>` : ""}</div>
+      ${unsold}${proxy.replace('class="panel"', 'class="panel pxbar"')}
+      <section class="teams" aria-label="チーム">${teamsHTML(v)}</section></div>`
+    : `${oldGs}${urls}
     <section class="panel drawbox">
-      <div class="panel-head"><h2>${v.round ? `第${v.round}回の抽選` : "抽選"}</h2><div class="seg"><span class="hint">${v.cfg.pick && wl.length && !open ? "出品する武器を押してください" : drawNote(v)}</span>${imgButtons(v, v.round)}</div></div>
+      ${drawHead}
       ${batchHTML(v, true)}
     </section>
     <div class="ctrl" style="margin:14px 0">${ctrl.join("")}</div>
-    ${actMsg ? `<p class="error" style="margin-bottom:12px">${esc(actMsg)}</p>` : ""}
+    ${errMsg}
     <div class="board">
       <div style="display:grid;gap:14px">
         ${v.fin ? finHTML(v, { op: true }) : lotHTML(v)}
@@ -1895,7 +1919,8 @@ function renderAuction() {
         ${showLot(v) ? `<div class="panel"><span class="h4">この出品の入札履歴</span>${bidsHTML(v)}</div>` : ""}
       </div>
       <section class="teams" aria-label="チーム">${teamsHTML(v)}</section>
-    </div>
+    </div>`;
+  $("app").innerHTML = `${top}
     <div class="sec">
       ${v.cfg.finPrice && !v.fin ? `<details class="box"><summary>流札リスト<small>${v.list.length} 個（最終指名で選べます）</small></summary><div class="in">${nameChips(v.list)}</div></details>` : ""}
       <details class="box"><summary>抽選前の武器<small>${v.poolN} 個${v.dropped.length ? `・外した武器 ${v.dropped.length} 個` : ""}</small></summary><div class="in">${nameChips(v.pool)}
@@ -1919,7 +1944,7 @@ function renderAuction() {
   document.querySelectorAll("[data-adj]").forEach(b => b.onclick = () => act("adjust", { ti: +b.dataset.adj, d: +b.dataset.d }));
   if ($("shareNow")) $("shareNow").onclick = () => shareSet(true);
   if (open && proxyAmt && Number(proxyAmt) < v.need) proxyAmt = "";
-  bindFin(true); bindImgButtons(); runDrawAnim(); tick();
+  bindFin(true); bindImgButtons(); fitWatch(); runDrawAnim(); tick();
 }
 function copyText(text) {
   if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
@@ -1964,13 +1989,20 @@ const FIT_W = 900;
 function fitWatch() {
   const app = $("app"), box = app.querySelector(".wfit"); if (!box) return;
   const top = document.querySelector(".site-head").getBoundingClientRect().height;
+  if (MODE === "admin") {   // 操作する画面なので、チームの欄までが収まればよい（下の折りたたみはスクロールで見る）。小さくしすぎない
+    for (let z = 1; z >= 0.6; z -= 0.02) { box.style.zoom = z; if (box.getBoundingClientRect().height <= innerHeight - top - 1) break }
+    return;
+  }
   for (let z = 1; z >= 0.4; z -= 0.02) {
     app.style.zoom = z; app.style.maxWidth = Math.max(1240, Math.min(innerWidth, 1240 * z)) / z + "px";
     if (box.getBoundingClientRect().height <= innerHeight - top - 1 && document.documentElement.scrollHeight <= innerHeight) break;
   }
 }
 function unfit() { const a = $("app"); a.style.zoom = ""; a.style.maxWidth = "" }
-if (MODE === "watch") { let rt = 0; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 120) }) }
+if (MODE !== "leader") {
+  let rt = 0, wide = innerWidth >= FIT_W;   // 運営は入力中のことがあるので、並びが変わる幅をまたいだときだけ描き直す
+  addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { const w = innerWidth >= FIT_W; if (MODE === "watch") render(); else if (A.tab === "auction") { if (w !== wide) render(); else fitWatch() } wide = w }, 120) });
+}
 function renderWatch() {
   $("headActions").innerHTML = connHTML();
   $("brand").querySelector("small").textContent = "WEAPON AUCTION ・ LIVE";
