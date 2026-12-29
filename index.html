@@ -341,6 +341,11 @@
   .mwin { margin: 0; font-weight: 800 } .mded { margin: 0; font-size: 13.5px } .mded b { color: var(--accent) } .mded small { color: var(--fg-3) }
   .linkbtn { font: inherit; font-size: 12.5px; background: none; border: 0; color: var(--fg-3); text-decoration: underline; cursor: pointer }
   .mby { margin: 0; text-align: center }
+  .mbet { display: grid; gap: 8px; border: 1px solid #ecd48a; background: #fff9e6; border-radius: 10px; padding: 10px 12px } .mbet p { margin: 0 } .mbet h4 { margin: 0; font-size: 14px; color: #7a5600 }
+  .mbrow { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; align-items: center } .mbrow b { font-size: 17px; font-variant-numeric: tabular-nums } .mbrow small { grid-column: 1 / -1; color: var(--fg-2) } .mbrow .up { color: #0b7a4b } .mbrow .dn { color: var(--accent) }
+  .mbop { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap } .mbop input { width: 110px }
+  .lvbet .amt { display: grid; grid-template-columns: 54px 48px minmax(0,1fr) 48px 54px; gap: 6px; align-items: center; text-align: center } .lvbet .amt b { font-size: 26px; font-variant-numeric: tabular-nums } .lvbet .amt .btn { font-size: 14px; min-height: 52px; padding: 0 }
+  .lvg .gb { grid-column: 1 / -1; font-size: 12.5px; color: #7a5600; background: #fff9e6; border-radius: 6px; padding: 4px 8px }
   .mnote { margin-bottom: 12px }
   .msched { display: grid; grid-template-columns: repeat(var(--cols), minmax(0,1fr)); gap: 14px }
   .mroom { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden } .mroom h3 { background: var(--sumi); color: #fff; padding: 8px 14px; font-size: 15px }
@@ -848,7 +853,7 @@ var AUC = (function () {
       batch: s.batch, drawN: drawCount(s), stuck: stuck(s), drawn: s.drawn || 0, list: s.list || [], finReady: finReady(s), finP: finPriceOf(s),
       fin: s.fin ? { order: s.fin.order, add: s.fin.add, turn: finTurn(s) } : null, poolN: s.pool.length, pool: admin ? s.pool : null, rounds: admin ? (s.rounds || []) : null, dropped: s.dropped,
       lot: s.lot, log: s.log, need: need(s), me: me == null ? -1 : me,
-      mt: s.mt || null, pts: s.teams.map(function (t, i) { return left(s, i) - (typeof MT !== "undefined" ? MT.deducted(s.mt, i) : 0) })
+      mt: s.mt ? MT.mask(s.mt, me) : null, pts: s.teams.map(function (t, i) { return left(s, i) - (typeof MT !== "undefined" ? MT.deducted(s.mt, i) - MT.betNet(s.mt, i) : 0) })
     };
   }
 
@@ -882,7 +887,10 @@ var MT = (function () {
   function mark(s) {
     var g = s.mt; if (!g || !s.teams || !s.cfg) return;
     if (!g.cfg.v2) { g.cfg.v2 = 1; if (g.cfg.stage === "slot1" && !g.m.some(started)) { g.cfg.stage = "gold"; if (g.cfg.rule === "winner") applyRules(s) } }
-    var pts = s.teams.map(function (t, i) { return AUC.left(s, i) - deducted(g, i) });
+    if (g.cfg.bet === undefined) g.cfg.bet = false;   // 賭けを入れる前に作った対戦表
+    if (g.cfg.games === undefined) g.cfg.games = RULES.length;   // 試合数・賭けの下限を設定できるようにする前の対戦表
+    if (g.cfg.betMin === undefined) g.cfg.betMin = BET_UNIT;
+    var pts = s.teams.map(function (t, i) { return AUC.left(s, i) - deducted(g, i) + betNet(g, i) });
     g.m.forEach(function (m) {
       if (m.fz) return;
       var x = m.g[0];
@@ -899,15 +907,17 @@ var MT = (function () {
   var START_MSG = "先に「この対戦を開始する」を押してください（その時点の所持Gで、選ぶチームが決まります）。";
   function started(m) { if (m.live) return true; for (var k = 0; k < m.g.length; k++) if (m.g[k].stage || m.g[k].done) return true; return false }
   function done(m) { for (var k = 0; k < m.g.length; k++) if (!m.g[k].done) return false; return true }
+  /* 1対戦の試合数（1〜4）ぶんの空の試合 */
+  function blank(cfg) { var o = []; for (var k = 0; k < (cfg.games || RULES.length); k++) o.push({}); return o }
   function init(s, pool, force) {
     if (s.mt && !force && s.mt.m.length) return "";
     if (s.mt && s.mt.m.some(started) && !force) return "試合が始まっているため作り直せません。";
-    var cfg = s.mt ? s.mt.cfg : { mult: 5, stage: "gold", v2: 1, count: "adv", pool: pool || [] };
+    var cfg = s.mt ? s.mt.cfg : { mult: 5, stage: "gold", v2: 1, count: "adv", pool: pool || [], bet: true, betMin: BET_UNIT, betMax: 1000, betOdds: 2, games: RULES.length };
     if (pool && pool.length) cfg.pool = pool;
     if (!cfg.order) cfg.order = RULES.slice();
     if (!cfg.rule) cfg.rule = "winner";
     s.mt = { cfg: cfg, cur: 0, aud: null, show: s.mt ? s.mt.show : "auction",
-      m: pairs(s.teams.length).map(function (p) { return { a: p[0], b: p[1], room: ROOMS[0], slot: 0, tb: Math.random() < .5 ? "a" : "b", g: RULES.map(function () { return {} }) } }) };
+      m: pairs(s.teams.length).map(function (p) { return { a: p[0], b: p[1], room: ROOMS[0], slot: 0, tb: Math.random() < .5 ? "a" : "b", g: blank(cfg) } }) };
     applyRules(s);
     s.v++; return "";
   }
@@ -968,6 +978,23 @@ var MT = (function () {
     if (c.order) { var ok = c.order.length === RULES.length && RULES.every(function (r) { return c.order.indexOf(r) >= 0 }); if (!ok) return "ルールの順番が正しくありません。"; g.cfg.order = c.order.slice() }
     if (c.rule) g.cfg.rule = c.rule === "winner" ? "winner" : "fixed";
     if (c.mult != null) { var x = Number(c.mult); if (!(x > 0 && x <= 100)) return "倍率は0より大きい数にしてください。"; g.cfg.mult = x }
+    if (c.betMin != null || c.betMax != null) {
+      var lo = Number(c.betMin != null ? c.betMin : g.cfg.betMin), hi = Number(c.betMax != null ? c.betMax : g.cfg.betMax);
+      if (!(lo >= BET_UNIT && hi <= 100000) || lo % BET_UNIT || hi % BET_UNIT) return "賭けの範囲は" + BET_UNIT + "〜100000Gの間で、" + BET_UNIT + "G単位で入れてください。";
+      if (lo > hi) return "賭けの下限は、上限以下にしてください。";
+      if (g.m.some(function (m) { return m.g.some(function (x) { return x.bet && !x.bo }) })) return "賭けを提出済みのチームがあるため、範囲を変えられません。公開してから変えてください。";
+      g.cfg.betMin = lo; g.cfg.betMax = hi;
+    }
+    if (c.games != null) {
+      var n = Number(c.games);
+      if (!(n >= 1 && n <= RULES.length) || n % 1) return "1対戦の試合数は1〜" + RULES.length + "にしてください。";
+      if (n !== g.cfg.games) {
+        if (g.m.some(started)) return "始まった対戦があるため、試合数を変えられません（チームごとに試合数が変わってしまうため）。";
+        g.cfg.games = n; g.m.forEach(function (m) { m.g = blank(g.cfg) });
+      }
+    }
+    if (c.betOdds != null) { var bo = Number(c.betOdds); if (!(bo >= 1 && bo <= 10)) return "配当の倍率は1〜10にしてください。"; g.cfg.betOdds = bo }
+    if (c.bet != null) { g.cfg.bet = !!c.bet; if (!g.cfg.betMax) g.cfg.betMax = 1000; if (!g.cfg.betOdds) g.cfg.betOdds = 2 }
     if (c.stage) g.cfg.stage = c.stage === "slotAll" || c.stage === "gold" ? c.stage : "slot1";
     if (c.count) g.cfg.count = c.count === "adv" ? "adv" : "remain";
     if (c.pool) { if (!c.pool.length) return "ステージ候補を1つ以上選んでください。"; g.cfg.pool = c.pool }
@@ -1021,6 +1048,7 @@ var MT = (function () {
     if (k > 0 && !m.g[k - 1].done) return "前の試合の結果を先に確定してください。";
     if (k === 0 && needStart(s, m)) return START_MSG;
     if (!x.rule) return "先にこの試合のルールを決めてください。";
+    if (betPhase(s, m, k)) return "賭けの受付中です。先に賭けを締め切ってください。";
     ca = Number(ca); cb = Number(cb);
     var ok = function (v) { return isFinite(v) && Math.floor(v) === v && v >= 0 && v <= 100 };
     if (!ok(ca) || !ok(cb)) return "カウントは0〜100の整数で入れてください。";
@@ -1032,6 +1060,7 @@ var MT = (function () {
     x.win = aw ? "a" : "b";
     x.adv = remain ? 100 - Math.min(ca, cb) : Math.max(ca, cb);
     x.mult = s.mt.cfg.mult; x.ded = Math.round(x.adv * x.mult);
+    settleBet(x);
     x.done = true; x.at = now; m.live = m.live || now;
     applyRules(s);
     s.v++; return "";
@@ -1041,13 +1070,13 @@ var MT = (function () {
     var x = m.g[k]; if (!x || !x.done) return "";
     if (m.g[k + 1] && (m.g[k + 1].stage || m.g[k + 1].done)) return "次の試合が始まっているため修正できません。";
     if (m.g[k + 1] && m.g[k + 1].rby) return "次の試合のルールが決まっているため修正できません。";
-    x.done = false; delete x.win; delete x.ded; delete x.adv; delete x.mult;
+    x.done = false; delete x.win; delete x.ded; delete x.adv; delete x.mult; delete x.bd;
     applyRules(s);
     s.v++; return "";
   }
   function reset(s, i) {
     var list = i == null || i < 0 ? s.mt.m : [getM(s, i)];
-    list.forEach(function (m) { if (!m) return; m.g = RULES.map(function () { return {} }); delete m.live; delete m.fz });
+    list.forEach(function (m) { if (!m) return; m.g = blank(s.mt.cfg); delete m.live; delete m.fz });
     applyRules(s); mark(s);
     s.v++; return "";
   }
@@ -1103,12 +1132,82 @@ var MT = (function () {
     split(score.map(function (_, i) { return i }), function (i) { return score[i] }).forEach(function (g) { put(g, null) });
     return res;
   }
+  /* ----- 賭け（オッズベット）-----
+     1対戦に1回、自チームの勝利に賭けられる。ステージとルールが決まったあとに両チームが提出し、そろったら同時に公開。
+     勝てば賭けた額 ×（対戦開始時の所持Gが少ない側だけ betOdds 倍）が増え、負ければ賭けた額を失う（試合の減点は別）。
+     x.bet = {a, b}（0 は賭けなし）／ x.bo = 公開した時刻 ／ x.bod = 公開したときの配当 {a, b} ／ x.bd = 増減 {a, b} */
+  var BET_UNIT = 10;
+  function betUsed(m, k, side) { for (var j = 0; j < m.g.length; j++) { var x = m.g[j]; if (j !== k && x.bo && x.bet && x.bet[side] > 0) return true } return false }
+  function under(m) { return m.pa == null || m.pb == null || m.pa === m.pb ? null : m.pa < m.pb ? "a" : "b" }
+  function betOdds(s, m, side) { return under(m) === side ? s.mt.cfg.betOdds || 2 : 1 }
+  function betPhase(s, m, k) {
+    var x = m.g[k]; if (!s.mt.cfg.bet || !x || x.done || x.bo || !x.rule || !x.stage || !active(m, k)) return false;
+    return !betUsed(m, k, "a") || !betUsed(m, k, "b");
+  }
+  function betOpen(s, m, k, now) {   // 公開する（出していないチームは賭けなし）
+    var x = m.g[k], b = x.bet || {};
+    x.bet = { a: b.a || 0, b: b.b || 0 }; x.bod = { a: betOdds(s, m, "a"), b: betOdds(s, m, "b") }; x.bo = now || 1;
+  }
+  /* by: "op"（運営）または チーム番号（リーダー） */
+  function bet(s, i, k, side, amt, by, now) {
+    var m = getM(s, i); if (!m) return "対戦が見つかりません。";
+    var x = m.g[k]; if (!x) return "試合が見つかりません。";
+    if (by !== "op") { side = m.a === by ? "a" : m.b === by ? "b" : ""; if (!side) return "あなたのチームの対戦ではありません。" }
+    if (side !== "a" && side !== "b") return "チームが正しくありません。";
+    if (x.bo) return "賭けはもう締め切られています。";
+    if (!betPhase(s, m, k)) return "いまは賭けの受付中ではありません。";
+    if (betUsed(m, k, side)) return "この対戦では、もう賭けを使っています（1対戦に1回まで）。";
+    if (amt === "" || amt == null) return "金額が正しくありません。";
+    amt = Number(amt);
+    if (!(amt >= 0) || amt % BET_UNIT) return "賭ける額は" + BET_UNIT + "G単位にしてください。";
+    if (amt > 0 && (amt < s.mt.cfg.betMin || amt > s.mt.cfg.betMax)) return "賭けられるのは" + s.mt.cfg.betMin + "〜" + s.mt.cfg.betMax + "Gです（賭けないときは0）。";
+    x.bet = x.bet || {}; x.bet[side] = amt;
+    if ((x.bet.a != null || betUsed(m, k, "a")) && (x.bet.b != null || betUsed(m, k, "b"))) betOpen(s, m, k, now);
+    s.v++; return "";
+  }
+  function betClose(s, i, k, now) {
+    var m = getM(s, i); if (!m || !m.g[k]) return "試合が見つかりません。";
+    if (!betPhase(s, m, k)) return "いまは賭けの受付中ではありません。";
+    betOpen(s, m, k, now); s.v++; return "";
+  }
+  function betRedo(s, i, k) {
+    var m = getM(s, i); if (!m || !m.g[k]) return "試合が見つかりません。";
+    var x = m.g[k]; if (x.done) return "結果が確定しているため、賭けはやり直せません。";
+    delete x.bet; delete x.bo; delete x.bod; delete x.bd; s.v++; return "";
+  }
+  function settleBet(x) {
+    delete x.bd; if (!x.bo || !x.bet) return;
+    var f = function (side) { var b = x.bet[side] || 0; return !b ? 0 : x.win === side ? Math.round(b * x.bod[side]) : -b };
+    x.bd = { a: f("a"), b: f("b") };
+  }
+  function betNet(mt, ti) {
+    var d = 0; if (!mt) return 0;
+    mt.m.forEach(function (m) { if (m.a === ti || m.b === ti) m.g.forEach(function (x) { if (x.done && x.bd) d += x.bd[m.a === ti ? "a" : "b"] || 0 }) });
+    return d;
+  }
+  /* 画面に送る形：公開前の賭けの額は、出したチーム以外には「提出済み（true）」だけを送る */
+  function mask(mt, me) {
+    if (!mt.m.some(function (m) { return m.g.some(function (x) { return x.bet && !x.bo }) })) return mt;
+    var c = {}; for (var q in mt) c[q] = mt[q];
+    c.m = mt.m.map(function (m) {
+      if (!m.g.some(function (x) { return x.bet && !x.bo })) return m;
+      var n = {}; for (var q in m) n[q] = m[q];
+      n.g = m.g.map(function (x) {
+        if (!x.bet || x.bo) return x;
+        var y = {}; for (var q in x) y[q] = x[q];
+        y.bet = {}; ["a", "b"].forEach(function (d) { if (x.bet[d] != null) y.bet[d] = m[d] === me ? x.bet[d] : true });
+        return y;
+      });
+      return n;
+    });
+    return c;
+  }
   function deducted(mt, ti) {
     var d = 0; if (!mt) return 0;
     mt.m.forEach(function (m) { m.g.forEach(function (x) { if (x.done) { var loser = x.win === "a" ? m.b : m.a; if (loser === ti) d += x.ded || 0 } }) });
     return d;
   }
-  return { playoff: playoff, ranking: ranking, mark: mark, needStart: needStart, RULES: RULES, ROOMS: ROOMS, SLOT_MS: SLOT_MS, init: init, setCfg: setCfg, spin: spin, pick: pick, pickRule: pickRule, rulePicker: rulePicker, ruleOpen: ruleOpen, restRules: restRules, result: result, fix: fix, reset: reset,
+  return { BET_UNIT: BET_UNIT, bet: bet, betClose: betClose, betRedo: betRedo, betPhase: betPhase, betUsed: betUsed, betOdds: betOdds, betNet: betNet, under: under, mask: mask, playoff: playoff, ranking: ranking, mark: mark, needStart: needStart, RULES: RULES, ROOMS: ROOMS, SLOT_MS: SLOT_MS, init: init, setCfg: setCfg, spin: spin, pick: pick, pickRule: pickRule, rulePicker: rulePicker, ruleOpen: ruleOpen, restRules: restRules, result: result, fix: fix, reset: reset,
     room: room, cur: cur, show: show, live: live, picker: picker, options: options, active: active, started: started, done: done, audIdx: audIdx, deducted: deducted };
 })();
 if (typeof module !== "undefined") module.exports = AUC;
@@ -1305,7 +1404,10 @@ function render() {
   if (A.run && !V && !isRemote()) setV(localV());
   if (A.tab !== "setup" && !A.run) A.tab = "setup";
   setTabs();
+  const f = A.tab === "match" && document.activeElement && document.activeElement.tagName === "INPUT" ? document.activeElement : null;   // 入力中の欄は、描き直したあとも続けて打てるようにする
+  const sel = !f ? "" : f.id ? "#" + f.id : f.dataset.mbin ? `[data-mbin="${f.dataset.mbin}"]` : f.dataset.mk ? `[data-mc="${f.dataset.mc}"][data-mk="${f.dataset.mk}"]` : "";
   ({ auction: renderAuction, result: renderResult, match: renderMatch, final: renderFinal }[A.tab] || renderSetup)();
+  if (sel) { const n = document.querySelector(sel); if (n && n !== document.activeElement) { n.focus({ preventScroll: true }); const q = n.value; n.value = ""; n.value = q } }
   shareBtn(); shareRender();
 }
 /* 描き直さずに更新できる部分（タイマー・接続表示） */
@@ -1866,6 +1968,7 @@ function renderLeader() {
     const turn = v.mt.m.flatMap((m, i) => m.g.map((x, k) => {
       if (!MT.active(m, k)) return null;
       const pk = !x.stage && MT.picker({ mt: v.mt }, m, k); if (pk && (pk === "a" ? m.a : m.b) === me) return "s" + i + "-" + k;
+      const sd = m.a === me ? "a" : m.b === me ? "b" : ""; if (sd && MT.betPhase({ mt: v.mt }, m, k) && !MT.betUsed(m, k, sd) && !(x.bet && x.bet[sd] != null)) return "b" + i + "-" + k;
       const rp = MT.ruleOpen({ mt: v.mt }, m, k) && MT.rulePicker({ mt: v.mt }, m, k); if (rp && (rp === "a" ? m.a : m.b) === me) return "r" + i + "-" + k;
       return null;
     })).find(Boolean);
@@ -1875,7 +1978,7 @@ function renderLeader() {
   const tabs = v.mt ? `<div class="lvtabs" role="tablist">${[["auction", "オークション"], ["match", "試合"]].map(([k, l]) => `<button role="tab" data-lvtab="${k}" aria-selected="${lvTab === k}" class="${lvTab === k ? "on" : ""}">${l}</button>`).join("")}</div>` : "";
   if (lvTab === "match") {
     $("app").innerHTML = `
-    <div class="lv-bar" style="${tc(t)}"><b>${esc(t.name)}</b><span>ポイント <em>${pt(v.pts[me])}</em>G</span><span class="hint" style="color:inherit;opacity:.85">オークション残り ${pt(t.left)}G${MT.deducted(v.mt, me) ? ` − 減点 ${pt(MT.deducted(v.mt, me))}G` : ""}</span></div>
+    <div class="lv-bar" style="${tc(t)}"><b>${esc(t.name)}</b><span>ポイント <em>${pt(v.pts[me])}</em>G</span><span class="hint" style="color:inherit;opacity:.85">オークション残り ${pt(t.left)}G${mBreak(v.mt, me)}</span></div>
     ${tabs}<div style="display:grid;gap:14px">${leaderMatchHTML(v, me)}</div>`;
     bindLeaderMatch(); return;
   }
@@ -1924,7 +2027,7 @@ function guideHTML(v, t) {
     c.finPrice ? `誰も入札しなかった武器は<b>流札リスト</b>に入り、抽選には戻りません。`
       : `誰も入札しなかった武器は<b>流札</b>になり、${c.unsold === "drop" ? "<b>もう出品されません</b>" : "<b>あとの抽選でもう一度出る</b>ことがあります"}。ただし、運営が「最低入札額 × 1〜10倍」を支払わせてチームに割り当てることもあります。`,
     c.finPrice ? `抽選がすべて終わるか、${c.maxItems}個に足りないチームが残り1つになると、<b>最終指名</b>に移ります。足りないチームが、<b>残りGの少ない順</b>に1個ずつ、流札リストから <b>${c.finPrice < 0 ? "平均落札額" : `1個 ${pt(c.finPrice)}G`}</b> で選びます。${c.maxItems}個そろうまで繰り返します。${c.finPrice < 0 ? `平均落札額は、最終指名に移った時点での、全チームの落札額の平均です（${inc}G 単位に四捨五入、<b>${pt(c.minHi)}G を下回りません</b>）。` : ""}` : "",
-    `入札で使わなかった <b>残りG は、そのまま最終結果の得点</b>になります（試合で負けると減点）。${c.debt ? "<b>借金はマイナスの得点</b>として引き継がれます。" : ""}`
+    `入札で使わなかった <b>残りG は、そのまま最終結果の得点</b>になります（試合で負けると減点${v.mt && !v.mt.cfg.bet ? "" : "、賭けでも増減"}）。${c.debt ? "<b>借金はマイナスの得点</b>として引き継がれます。" : ""}`
   ].filter(Boolean);
   return `<details class="box guide" id="guide" ${guideOpen ? "open" : ""}><summary>使い方ガイド<small>はじめての方はお読みください</small></summary><div class="in">
     <ol class="gsteps">
@@ -2244,16 +2347,16 @@ const RULE_ORDER = ["ガチエリア", "ガチヤグラ", "ガチホコバトル
 /* 順位：ツールの試合（V.mt）から計算。武器の使用はスプレッドシートの「武器使用」シート */
 function calcFinal(v, d) {
   d = d || {};
-  const teams = v.teams.map((t, i) => ({ i, name: t.name, color: t.color, left: t.left, items: t.items || [], ded: 0, win: 0, lose: 0, played: 0, games: 0, score: v.pts ? v.pts[i] : t.left }));
+  const teams = v.teams.map((t, i) => ({ i, name: t.name, color: t.color, left: t.left, items: t.items || [], ded: 0, win: 0, lose: 0, played: 0, games: 0, score: v.pts ? v.pts[i] : t.left, bet: MT.betNet(v.mt, i) }));
   const warn = [...(d.warn || [])].filter(w => !/残りG/.test(w)), games = [];
   const mt = v.mt;
   if (mt) mt.m.forEach((m, mi) => m.g.forEach((x, k) => {
     const A_ = teams[m.a], B_ = teams[m.b]; A_.games++; B_.games++;
     const g = { no: `${mi + 1}-${k + 1}`, mi, k, rule: x.rule, stage: x.stage, ta: A_, tb: B_, st: x.done ? "done" : x.stage ? "play" : "wait", ca: x.ca, cb: x.cb, mode: x.mode };
-    if (x.done) { const w = x.win === "a" ? A_ : B_, l = x.win === "a" ? B_ : A_; Object.assign(g, { w, l, ded: x.ded, adv: x.adv, mult: x.mult }); w.win++; l.lose++; w.played++; l.played++; l.ded += x.ded || 0 }
+    if (x.done) { const w = x.win === "a" ? A_ : B_, l = x.win === "a" ? B_ : A_; Object.assign(g, { w, l, bd: x.bd, ded: x.ded, adv: x.adv, mult: x.mult }); w.win++; l.lose++; w.played++; l.played++; l.ded += x.ded || 0 }
     games.push(g);
   }));
-  teams.forEach(t => { if (t.score == null) t.score = (t.left || 0) - t.ded });
+  teams.forEach(t => { if (t.score == null) t.score = (t.left || 0) - t.ded + t.bet });
   const rank = MT.ranking(mt, teams.map(t => t.score)).map(r => Object.assign(teams[r.i], { rank: r.rank, why: r.why, key: r.key, po: r.po }));
   const by = {}; teams.forEach(t => by[t.name] = t);
   const usage = teams.map(t => {
@@ -2271,8 +2374,8 @@ function calcFinal(v, d) {
 const poSel = {};   // 代表戦の結果を選んでいる途中（3チーム以上のとき）
 function renderFinal() {
   const ro = MODE === "watch";
-  const mult = V && V.mt ? V.mt.cfg.mult : 5;
-  hero("トップ › 最終結果", "最終結果", `得点 ＝ オークションの残りG − 負けた試合の減点（勝ったチームが進めたカウント × 倍率）。試合の結果は「試合」タブで入力します。${ro ? "" : "観客画面に映すときは、「試合」タブの「最終結果を出す」を押します。"}`);
+  const hasBet = !!(V && V.mt && (V.mt.cfg.bet || V.teams.some((_, i) => MT.betNet(V.mt, i))));
+  hero("トップ › 最終結果", "最終結果", `得点 ＝ オークションの残りG − 負けた試合の減点（勝ったチームが進めたカウント × 倍率）${hasBet ? " ± 賭けの増減" : ""}。試合の結果は「試合」タブで入力します。${ro ? "" : "観客画面に映すときは、「試合」タブの「最終結果を出す」を押します。"}`);
   $("headActions").innerHTML = ro ? connHTML() : `${connHTML()}<a class="btn sm" href="${esc(watchURL())}" target="auctionWatch">観客用画面を開く</a>`;
   if (!V) { setFacts([]); $("app").innerHTML = `<div class="panel"><p class="hint">${ro ? "受付に接続しています…" : "オークションを開始すると表示されます。"}</p></div>`; return }
   if (hasApi() && !FIN.data && !FIN.busy && !FIN.err) loadFinal();
@@ -2284,8 +2387,8 @@ function renderFinal() {
   setFacts([[`${R.done}<small style="font-size:14px"> / ${R.total}</small>`, "試合終了"], [top ? topTie ? R.rank.filter(t => t.rank === 1).length + "チーム" : esc(top.name) : "—", topTie ? fin ? "同点・代表戦で決定" : "が同点で1位" : fin ? "優勝" : "現在1位"], [top ? pt(top.score) + "G" : "—", "1位の得点"]]);
   const chip = t => `<span class="tchip" style="${tc(t)}">${esc(t.name)}</span>`;
   const table = `<div class="panel"><div class="panel-head"><h2>順位</h2><div class="seg">${ro ? "" : `<button class="btn sm" id="finPng">順位を画像で保存</button>`}</div></div>
-    <div class="ftable-wrap"><table class="ftable"><thead><tr><th>順位</th><th>チーム</th><th class="r">オークション残りG</th><th class="r">減点</th><th class="r">得点</th><th class="c">勝敗</th><th class="c">試合</th></tr></thead><tbody>
-    ${R.rank.map(t => `<tr class="${t.rank === 1 ? "first" : ""}"><td class="rk">${t.rank}</td><td>${chip(t)}${t.why ? `<small class="fwhy">${esc(t.why)}</small>` : ""}</td><td class="r num">${pt(t.left)}G</td><td class="r num minus">${t.ded ? "−" + pt(t.ded) : "0"}</td><td class="r num score">${pt(t.score)}G</td><td class="c num">${t.win}勝 ${t.lose}敗</td><td class="c num">${t.played} / ${t.games}</td></tr>`).join("")}
+    <div class="ftable-wrap"><table class="ftable"><thead><tr><th>順位</th><th>チーム</th><th class="r">オークション残りG</th><th class="r">減点</th>${hasBet ? '<th class="r">賭け</th>' : ""}<th class="r">得点</th><th class="c">勝敗</th><th class="c">試合</th></tr></thead><tbody>
+    ${R.rank.map(t => `<tr class="${t.rank === 1 ? "first" : ""}"><td class="rk">${t.rank}</td><td>${chip(t)}${t.why ? `<small class="fwhy">${esc(t.why)}</small>` : ""}</td><td class="r num">${pt(t.left)}G</td><td class="r num minus">${t.ded ? "−" + pt(t.ded) : "0"}</td>${hasBet ? `<td class="r num ${t.bet < 0 ? "minus" : ""}">${t.bet ? mSign(t.bet) : "0"}</td>` : ""}<td class="r num score">${pt(t.score)}G</td><td class="c num">${t.win}勝 ${t.lose}敗</td><td class="c num">${t.played} / ${t.games}</td></tr>`).join("")}
     </tbody></table></div><p class="hint">同点のときは、直接対決 → 全試合の勝ち数 → 1試合の代表戦 の順で決めます。</p></div>${ties.map(g => {
       if (g.done) return ro ? "" : `<div class="panel tiebox"><span class="h4">${g.rank}位の代表戦</span><p>${g.ts.map(chip).join(" ＞ ")}</p><button class="linkbtn" data-poclr="${esc(g.k)}">代表戦の結果を取り消す</button></div>`;
       if (ro) return `<div class="panel tiebox"><p><b>${g.rank}位が同点です</b>　${g.ts.map(chip).join(" ")}　代表戦で決めます</p></div>`;
@@ -2296,7 +2399,7 @@ function renderFinal() {
   const rules = [...RULE_ORDER.filter(r => R.games.some(g => g.rule === r)), ...(R.games.some(g => !g.rule) ? [null] : [])];
   const gamesHTML = R.games.length ? `<details class="box" open><summary>試合結果<small>${R.done} / ${R.total} 試合</small></summary><div class="in">
     ${rules.map(r => `<div class="rule-block"><span class="h4">${r ? esc(r) : "ルール未定"}</span><ul class="games">${R.games.filter(g => g.rule === r).map(g => {
-      const res = g.st === "done" ? `<span class="gres">${chip(g.w)} の勝ち ・ ${esc(g.l.name)} <b class="minus">−${pt(g.ded)}</b><small>（${g.adv}カウント × ${g.mult}）</small></span>`
+      const res = g.st === "done" ? `<span class="gres">${chip(g.w)} の勝ち ・ ${esc(g.l.name)} <b class="minus">−${pt(g.ded)}</b><small>（${g.adv}カウント × ${g.mult}）</small>${g.bd && (g.bd.a || g.bd.b) ? `<small>　賭け：${[[g.ta, g.bd.a], [g.tb, g.bd.b]].filter(z => z[1]).map(z => `${esc(z[0].name)} ${mSign(z[1])}G`).join("、")}</small>` : ""}</span>`
         : `<span class="gres hint">${g.st === "play" ? "対戦中" : "未試合"}</span>`;
       return `<li class="${g.st === "done" ? "done" : "wait"}"><span class="gno">第${g.mi + 1}戦</span><span class="gvs">${chip(g.ta)}<span class="cnt num">${g.st === "done" ? `${g.ca} - ${g.cb}` : "—"}</span>${chip(g.tb)}</span>${res}</li>`;
     }).join("")}</ul></div>`).join("")}
@@ -2322,13 +2425,14 @@ function renderFinal() {
 }
 async function saveFinalPNG(R, btn) {
   const old = btn.textContent; btn.disabled = true; btn.textContent = "画像を作っています…";
+  const hb = !!(V.mt && (V.mt.cfg.bet || R.rank.some(t => t.bet)));
   try {
     const W = 1240, rowH = 76, H = IMG_TOP + 18 + 50 + R.rank.length * rowH + 40 + 44;
     const doneAll = R.total && R.done === R.total;
     const { c, g } = imgBase(W, H, doneAll ? "最終結果" : "途中経過", ["トップ", "オークション", "最終結果"], `${R.done} / ${R.total} 試合`);
     const x = 40, w = W - 80, y0 = IMG_TOP + 18;
     g.save(); g.shadowColor = "rgba(0,0,0,.08)"; g.shadowBlur = 14; g.shadowOffsetY = 4; g.fillStyle = "#fff"; rr(g, x, y0, w, 50 + R.rank.length * rowH, 12); g.fill(); g.restore();
-    const cols = [[x + 24, "順位", "left"], [x + 110, "チーム", "left"], [x + 640, "残りG", "right"], [x + 800, "減点", "right"], [x + 990, "得点", "right"], [x + w - 24, "勝敗", "right"]];
+    const cols = [[x + 24, "順位", "left"], [x + 110, "チーム", "left"], [x + (hb ? 600 : 640), "残りG", "right"], [x + (hb ? 725 : 800), "減点", "right"], ...(hb ? [[x + 850, "賭け", "right"]] : []), [x + 990, "得点", "right"], [x + w - 24, "勝敗", "right"]];
     g.fillStyle = "#f5f6f8"; g.save(); rr(g, x, y0, w, 50 + R.rank.length * rowH, 12); g.clip(); g.fillRect(x, y0, w, 50); g.restore();
     font(g, 13, 700); g.fillStyle = AC.sub; cols.forEach(([cx, t, al]) => { g.textAlign = al; g.fillText(t, cx, y0 + 31) }); g.textAlign = "left";
     R.rank.forEach((t, k) => {
@@ -2341,8 +2445,9 @@ async function saveFinalPNG(R, btn) {
       g.fillStyle = AC.ink; const nl = fitLines(g, t.name, 360, 24, 14); drawLines(g, { px: nl.px, w: nl.w, lines: [nl.lines.join("")] }, x + 136, y + rowH / 2 + (t.why ? -1 : 8), 0);
       if (t.why) { g.fillStyle = AC.sub; font(g, 13, 700); g.fillText(t.why, x + 136, y + rowH / 2 + 21) }
       g.textAlign = "right";
-      g.fillStyle = AC.ink; font(g, 20, 700); g.fillText(pt(t.left) + "G", x + 640, y + rowH / 2 + 7);
-      g.fillStyle = AC.accent; g.fillText(t.ded ? "−" + pt(t.ded) : "0", x + 800, y + rowH / 2 + 7);
+      g.fillStyle = AC.ink; font(g, 20, 700); g.fillText(pt(t.left) + "G", x + (hb ? 600 : 640), y + rowH / 2 + 7);
+      g.fillStyle = AC.accent; g.fillText(t.ded ? "−" + pt(t.ded) : "0", x + (hb ? 725 : 800), y + rowH / 2 + 7);
+      if (hb) { g.fillStyle = t.bet < 0 ? AC.accent : AC.ink; g.fillText(t.bet ? mSign(t.bet) : "0", x + 850, y + rowH / 2 + 7) }
       g.fillStyle = AC.accent; font(g, 30); g.fillText(pt(t.score) + "G", x + 990, y + rowH / 2 + 10);
       g.fillStyle = AC.sub; font(g, 17, 700); g.fillText(`${t.win}勝 ${t.lose}敗`, x + w - 24, y + rowH / 2 + 7);
       g.textAlign = "left";
@@ -2367,6 +2472,8 @@ const mtOf = v => v && v.mt;
 const mSpinning = x => !!(x && x.spin && now() - x.spin < MT.SLOT_MS);
 
 /* 運営の操作（ローカル進行ならこの画面で、受付があれば受付で） */
+/* 設定が受け付けられたら、入力中の値を消して実際の設定を出す */
+function mCfgDone(action, extra) { if (action === "m_cfg") ["betMin", "betMax", "mult"].forEach(f => { if (f in JSON.parse(extra.data)) delete mEdit[f] }) }
 async function mact(action, extra = {}) {
   if (busy) return;
   actMsg = "";
@@ -2386,14 +2493,18 @@ async function mact(action, extra = {}) {
     else if (action === "m_cur") m = MT.cur(s, i);
     else if (action === "m_show") m = MT.show(s, extra.v);
     else if (action === "m_po") m = MT.playoff(s, extra.key, extra.ord);
+    else if (action === "m_bet") m = MT.bet(s, i, k, extra.side, extra.amt, "op", t);
+    else if (action === "m_betclose") m = MT.betClose(s, i, k, t);
+    else if (action === "m_betredo") m = MT.betRedo(s, i, k);
     else if (action === "m_live") m = MT.live(s, i, extra.on === "1", t);
+    if (!m) mCfgDone(action, extra);
     setV(localV()); actMsg = m; save(); return render();
   }
   busy = true;
   try {
     const b = await call({ action, k: A.run.k, ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, String(v)])) });
     if (b.s) applyServer(b);
-    if (!b.ok) actMsg = b.msg || "操作できませんでした。";
+    if (b.ok) mCfgDone(action, extra); else actMsg = b.msg || "操作できませんでした。";
   } catch (e) { actMsg = "通信できませんでした。もう一度押してください。" }
   busy = false; render(); pollSoon(300);
 }
@@ -2443,6 +2554,7 @@ function mGameHTML(v, mi, k, role) {
     stage = `<div class="ctrl"><button class="btn primary" data-mspin="${mi}-${k}">ステージをスロットで決める</button><button class="btn sm" data-mdirect="${mi}-${k}">直接選ぶ</button></div>${mOpen["d" + mi + "-" + k] ? mPickGrid(v, mi, k) : ""}`;
   } else stage = `<p class="mwait">ステージ抽選を待っています</p>`;
 
+  const betting = MT.betPhase({ mt }, m, k), betBox = mSpinning(x) ? "" : mBetHTML(v, mi, k, op, betting);
   let res = "";
   if (x.done) {
     const w = x.win === "a" ? m.a : m.b, l = x.win === "a" ? m.b : m.a;
@@ -2450,6 +2562,8 @@ function mGameHTML(v, mi, k, role) {
       <p class="mwin">${esc(mTeam(v, w).name)} の勝ち</p>
       <p class="mded">${esc(mTeam(v, l).name)} <b>−${pt(x.ded)}G</b><small>（${x.adv}カウント × ${x.mult}）</small></p>
       ${op ? `<button class="linkbtn" data-mfix="${mi}-${k}">修正する</button>` : ""}</div>`;
+  } else if (betting) {
+    res = op ? `<p class="hint">賭けを公開すると、結果を入力できます。</p>` : "";
   } else if (act && op && x.rule && !ruleWait && (x.stage || mOpen["n" + mi + "-" + k])) {
     const e = mEdit[mi + "-" + k] || {};
     res = `<div class="minput"><label>${mChip(v, m.a)}<input type="number" min="0" max="100" inputmode="numeric" data-mc="a" data-mk="${mi}-${k}" value="${esc(e.a ?? "")}" aria-label="${esc(mTeam(v, m.a).name)}の${cntLabel(mt)}"></label>
@@ -2462,8 +2576,25 @@ function mGameHTML(v, mi, k, role) {
 
   if (op && k === 0 && m.fz && !x.stage && !x.rby && !x.done) res = `<button class="linkbtn" data-munlive="${mi}">対戦の開始を取り消す</button>` + res;
   const picking = stage.includes("mstages") || rule.includes("mrules");
-  return `<article class="mcard ${x.done ? "done" : ""} ${act ? "active" : ""} ${picking ? "picking" : ""}"><header><span class="no">第${k + 1}試合</span><b>${x.rule ? rIcon(x.rule) + esc(x.rule) : '<span class="rtbd">ルール未定</span>'}</b>${x.done ? '<span class="ok">終了</span>' : ""}</header><div class="mbody">${pkTeam == null && (k === 0 || mt.cfg.stage === "slotAll") ? rule + stage : stage + rule}${res}</div></article>`;
+  return `<article class="mcard ${x.done ? "done" : ""} ${act ? "active" : ""} ${picking ? "picking" : ""}"><header><span class="no">第${k + 1}試合</span><b>${x.rule ? rIcon(x.rule) + esc(x.rule) : '<span class="rtbd">ルール未定</span>'}</b>${x.done ? '<span class="ok">終了</span>' : ""}</header><div class="mbody">${aud && !x.done ? betBox : ""}${pkTeam == null && (k === 0 || mt.cfg.stage === "slotAll") ? rule + stage : stage + rule}${aud && !x.done ? "" : betBox}${res}</div></article>`;
 }
+/* 賭け（オッズベット）：受付中は提出したかどうかだけ、公開後は両チームの額と、当たり外れでの増減を出す */
+const mBetMin = mt => mt.cfg.betMin || MT.BET_UNIT, mBetRange = mt => mBetMin(mt) === mt.cfg.betMax ? pt(mt.cfg.betMax) + "G" : `${pt(mBetMin(mt))}〜${pt(mt.cfg.betMax)}G`;
+const mSign = n => n > 0 ? "＋" + pt(n) : n < 0 ? "−" + pt(-n) : "±0";
+function mBetHTML(v, mi, k, op, betting) {
+  const mt = v.mt, m = mt.m[mi], x = m.g[k];
+  if (!betting && !(x.bo && x.bet && (x.bet.a || x.bet.b))) return "";
+  const row = d => {
+    const ti = d === "a" ? m.a : m.b, od = x.bod ? x.bod[d] : MT.betOdds({ mt }, m, d), b = x.bet ? x.bet[d] : null, used = MT.betUsed(m, k, d);
+    if (betting) return `<div class="mbrow"><span>${mChip(v, ti)}</span><span>${used ? "この対戦では使用済み" : b != null ? "<b>提出済み</b>" : "未提出"}</span>${used ? "" : `<small>勝てば賭けた額の<b style="font-size:inherit">${od}倍</b>が増える${od > 1 ? "（所持Gが少ない側）" : ""}</small>`}
+      ${op && !used ? `<span class="mbop"><input type="number" min="0" max="${mt.cfg.betMax}" step="${MT.BET_UNIT}" inputmode="numeric" placeholder="0か${mBetMin(mt)}〜${mt.cfg.betMax}" value="${esc(mEdit["B" + mi + "-" + k + d] ?? "")}" data-mbin="${mi}-${k}-${d}" aria-label="${esc(mTeam(v, ti).name)}の賭け"><button class="btn sm" data-mbset="${mi}-${k}-${d}">代わりに入れる</button></span>` : ""}</div>`;
+    const res = x.done && x.bd ? `<b class="${x.bd[d] > 0 ? "up" : x.bd[d] < 0 ? "dn" : ""}">${mSign(x.bd[d])}G</b>` : `<b>${b ? pt(b) + "G" : "賭けなし"}</b>`;
+    return `<div class="mbrow"><span>${mChip(v, ti)}</span>${res}${b ? `<small>${x.done ? `${pt(b)}Gを賭けて${x.win === d ? "勝ち" : "負け"}${x.win === d && od > 1 ? `（配当${od}倍）` : ""}` : `勝てば ＋${pt(b * od)}G${od > 1 ? `（配当${od}倍）` : ""} ／ 負ければ −${pt(b)}G`}</small>` : ""}</div>`;
+  };
+  return `<div class="mbet"><h4>${betting ? "賭けの受付中" : x.done ? "賭けの結果" : "賭けの公開"}</h4>${row("a")}${row("b")}${betting ? `<p class="hint">両チームが出すと、同時に公開します。${op ? "賭けないチームは0を入れます。" : ""}</p>${op ? `<div class="ctrl"><button class="btn sm primary" data-mbclose="${mi}-${k}">締め切って公開する</button></div><p class="hint">締め切ると、未提出のチームは「賭けなし」になります。</p>` : ""}` : op && !x.done ? `<button class="linkbtn" data-mbredo="${mi}-${k}">賭けをやり直す</button>` : ""}</div>`;
+}
+/* ポイントの内訳（減点・賭け） */
+function mBreak(mt, ti) { const d = MT.deducted(mt, ti), b = MT.betNet(mt, ti); return (d ? ` − 減点 ${pt(d)}G` : "") + (b ? ` ${b > 0 ? "＋" : "−"} 賭け ${pt(Math.abs(b))}G` : "") }
 /* 第1試合を始める前：いまの所持Gと、どちらが何を選ぶか */
 function mStartHTML(v, mi, op) {
   const mt = v.mt, m = mt.m[mi], lo = m.low === "a" ? m.a : m.b, hi = m.low === "a" ? m.b : m.a, g = t => pt(t === m.a ? m.pa : m.pb);
@@ -2484,11 +2615,11 @@ function mHeadHTML(v, mi, withPts = true) {
   const m = v.mt.m[mi], fin = MT.done(m), wa = mWins(m, "a"), wb = mWins(m, "b");
   const side = (i, s) => `<div class="mteam ${fin && mWins(m, s) > mWins(m, s === "a" ? "b" : "a") ? "win" : ""}">${mChip(v, i, true)}
     ${withPts ? `<span class="mpts"><small>ポイント</small><b>${pt(v.pts[i])}</b>G</span>` : ""}<span class="mwl">この対戦 ${mWins(m, s)}勝${mDedOf(m, s) ? ` ・ −${pt(mDedOf(m, s))}G` : ""}</span>${mItemsHTML(v, i)}</div>`;
-  return `<section class="mhead">${side(m.a, "a")}<span class="mvs"><small>第${mi + 1}戦 ・ ${esc(m.room)}</small>${fin ? "終了" : "VS"}<small>${m.g.filter(x => x.done).length} / 4 試合</small></span>${side(m.b, "b")}</section>`;
+  return `<section class="mhead">${side(m.a, "a")}<span class="mvs"><small>第${mi + 1}戦 ・ ${esc(m.room)}</small>${fin ? "終了" : "VS"}<small>${m.g.filter(x => x.done).length} / ${m.g.length} 試合</small></span>${side(m.b, "b")}</section>`;
 }
 function mItemsHTML(v, i) { const t = mTeam(v, i); return t.items && t.items.length ? `<span class="mitems">${t.items.map(it => wImg(it.w) ? `<img src="${wImg(it.w)}" alt="${esc(it.w)}" title="${esc(it.w)}">` : "").join("")}</span>` : "" }
 function mMatchHTML(v, mi, role) {
-  return `${mHeadHTML(v, mi)}<section class="mgames">${[0, 1, 2, 3].map(k => mGameHTML(v, mi, k, role)).join("")}</section>`;
+  return `${mHeadHTML(v, mi)}<section class="mgames" ${v.mt.m[mi].g.length < 3 ? `style="max-width:${v.mt.m[mi].g.length * 420}px;margin-inline:auto"` : ""}>${v.mt.m[mi].g.map((_, k) => mGameHTML(v, mi, k, role)).join("")}</section>`;
 }
 function mSchedHTML(v, role) {
   const mt = v.mt, rooms = MT.ROOMS.filter(r => mt.m.some(m => m.room === r));
@@ -2502,7 +2633,7 @@ function mTeamHTML(v, ti) {
   const games = bySlot(mt.m.map((m, i) => [m, i]).filter(([m]) => m.a === ti || m.b === ti));
   return `<section class="mtinfo" style="${tc(t)}">
     <div class="mtcard"><div class="mth"><b>${esc(t.name)}</b>${t.leader ? `<small>リーダー：${esc(t.leader)}</small>` : ""}</div>
-      <div class="mtp"><small>ポイント</small><b>${pt(v.pts[ti])}</b>G<span class="hint">（オークション残り ${pt(t.left)}G${MT.deducted(mt, ti) ? ` − 減点 ${pt(MT.deducted(mt, ti))}G` : ""}）</span></div>
+      <div class="mtp"><small>ポイント</small><b>${pt(v.pts[ti])}</b>G<span class="hint">（オークション残り ${pt(t.left)}G${mBreak(mt, ti)}）</span></div>
       <span class="h4">オークションで獲得した武器</span>
       <ul class="items">${t.items.length ? t.items.map(it => `<li>${wIcon(it.w)}<span class="n">${esc(it.w)}</span><span class="p">${pt(it.p)}G</span></li>`).join("") : `<li class="empty">—</li>`}</ul></div>
     <div class="mtside"><h3>対戦予定</h3><ol class="mtgames">${games.map(([m, i]) => {
@@ -2529,7 +2660,7 @@ function renderMatch() {
     hero("トップ › 試合", "試合", "オークションが終わったら、総当たりの対戦表を作って試合を進めます。");
     setFacts([]);
     $("app").innerHTML = `<section class="panel"><div class="panel-head"><h2>対戦表を作る</h2></div>
-      <p>全${v.teams.length}チームの総当たり（${v.teams.length * (v.teams.length - 1) / 2}対戦）で、1対戦ごとにエリア・ヤグラ・ホコ・アサリの4試合を行います。</p>
+      <p>全${v.teams.length}チームの総当たり（${v.teams.length * (v.teams.length - 1) / 2}対戦）で、1対戦ごとにエリア・ヤグラ・ホコ・アサリの4試合を行います。試合数は、作ったあとに「試合の設定」で1〜4試合に変えられます。</p>
       <p class="hint">各チームのポイントの初期値は、オークションの残りGです。${v.done ? "" : "オークションはまだ終わっていませんが、先に作ることもできます。"}</p>
       <div class="ctrl"><button class="btn primary" id="mInit">対戦表を作る</button></div>${actMsg ? `<p class="error">${esc(actMsg)}</p>` : ""}</section>`;
     $("mInit").onclick = () => mact("m_init", { pool: JSON.stringify(ST_ALL) });
@@ -2539,8 +2670,8 @@ function renderMatch() {
   const ci = Math.min(mt.cur || 0, mt.m.length - 1), m = mt.m[ci];
   const doneN = mt.m.filter(MT.done).length;
   hero("トップ › 試合", mView === "sched" ? "対戦表" : mView.startsWith("team:") ? mTeam(v, +mView.slice(5)).name : `第${ci + 1}戦　${mTeam(v, m.a).name} vs ${mTeam(v, m.b).name}`,
-    `1対戦ごとに4ルール（${mt.cfg.rule === "winner" ? "第1試合は所持Gが多いチーム、以降は前の試合で勝ったチームが選ぶ" : (mt.cfg.order || MT.RULES).join("→")}）。負けたチームは「勝ったチームが進めたカウント × ${mt.cfg.mult}」をポイントから引かれます。ステージは${mt.cfg.stage === "slotAll" ? "毎試合スロット" : `第1試合が${mt.cfg.stage === "gold" ? "所持Gの少ないチームの選択" : "スロット"}、第2試合からは前の試合で負けたチームの選択`}です。`);
-  setFacts([[`${doneN} / ${mt.m.length}`, "対戦が終了"], [`×${mt.cfg.mult}`, "倍率"], [mt.cfg.pool.length, "ステージ候補"]]);
+    `1対戦ごとに${m.g.length}試合（${mt.cfg.rule === "winner" ? "第1試合は所持Gが多いチーム、以降は前の試合で勝ったチームが選ぶ" : (mt.cfg.order || MT.RULES).slice(0, m.g.length).join("→")}）。負けたチームは「勝ったチームが進めたカウント × ${mt.cfg.mult}」をポイントから引かれます。ステージは${mt.cfg.stage === "slotAll" ? "毎試合スロット" : `第1試合が${mt.cfg.stage === "gold" ? "所持Gの少ないチームの選択" : "スロット"}、第2試合からは前の試合で負けたチームの選択`}です。`);
+  setFacts([[`${doneN} / ${mt.m.length}`, "対戦が終了"], [`×${mt.cfg.mult}`, "倍率"], [mt.cfg.bet ? mBetRange(mt) : "なし", "賭けられる額"], [mt.cfg.pool.length, "ステージ候補"]]);
 
   const aud = mt.show || "auction", b = (val, l) => `<button class="chip ${aud === val ? "live" : ""}" data-mview="${esc(val)}" aria-pressed="${mView === val}">${l}${aud === val ? '<i class="onair">観客画面</i>' : ""}</button>`;
   const showbar = `<section class="mshowbar">
@@ -2550,7 +2681,7 @@ function renderMatch() {
       ${aud !== "final" ? `<button class="btn sm" data-mpush="final">最終結果を出す</button>` : ""}${aud !== "auction" ? `<button class="btn sm" data-mpush="auction">オークションに戻す</button>` : ""}</div></section>`;
 
   const list = `<nav class="mlist" aria-label="対戦の一覧">${mt.m.map((x, i) => { const st = mStatus(mt, x, i); return `<button class="chip ${i === ci ? "on" : ""}" data-mcur="${i}" aria-pressed="${i === ci}">
-    <small>${mNo(x, i)}${x.slot ? `（第${i + 1}戦）` : ""} ・ ${esc(x.room)}</small>${esc(mTeam(v, x.a).name)} vs ${esc(mTeam(v, x.b).name)}<em>${MT.done(x) ? "終了" : MT.started(x) ? `${x.g.filter(y => y.done).length}/4` : ""}</em></button>` }).join("")}</nav>`;
+    <small>${mNo(x, i)}${x.slot ? `（第${i + 1}戦）` : ""} ・ ${esc(x.room)}</small>${esc(mTeam(v, x.a).name)} vs ${esc(mTeam(v, x.b).name)}<em>${MT.done(x) ? "終了" : MT.started(x) ? `${x.g.filter(y => y.done).length}/${x.g.length}` : ""}</em></button>` }).join("")}</nav>`;
 
   const ni = (() => { const after = mt.m.map((_, i) => i).filter(i => i !== ci && !MT.done(mt.m[i])); return [...after.filter(i => i > ci && mt.m[i].room === m.room), ...after.filter(i => mt.m[i].room === m.room), ...after.filter(i => i > ci), ...after][0] ?? -1 })();
   const manual = m.room !== MT.ROOMS[0] ? `<div class="panel mnote"><p><b>${esc(m.room)}</b>の対戦です。観客画面には配信卓の対戦（第${MT.audIdx(mt) + 1}戦）が出たままです。部屋で決まったステージは「直接選ぶ」で入れてください。</p>
@@ -2558,9 +2689,13 @@ function renderMatch() {
   const content = mView === "sched" ? mSchedHTML(v, "op") : mView.startsWith("team:") ? mTeamHTML(v, +mView.slice(5))
     : `${mt.m.length && !mt.m.some(x => x.low || MT.started(x)) ? `<p class="error">受付（Code.gs）が古いため、第1試合のステージとルールをチームが選ぶ形になっていません。新しい Code.gs に貼り替え、「デプロイを管理」→「新バージョン」で公開し直してください。</p>` : ""}${list}${manual}${mMatchHTML(v, ci, "op")}${MT.done(m) && ni >= 0 ? `<div class="ctrl" style="margin-top:14px"><button class="btn primary" data-mcur="${ni}">次の対戦へ（第${ni + 1}戦 ${esc(mTeam(v, mt.m[ni].a).name)} vs ${esc(mTeam(v, mt.m[ni].b).name)}・${esc(mt.m[ni].room)}）</button></div>` : ""}`;
 
-  const settings = `<details class="box" ${mOpen.set ? "open" : ""} data-mopen="set"><summary>試合の設定<small>倍率 ×${mt.cfg.mult} ・ ${mt.cfg.rule === "winner" ? "ルールはチームが選ぶ" : "ルール固定"} ・ ${mt.cfg.stage === "slotAll" ? "全試合スロット" : mt.cfg.stage === "gold" ? "ステージはチームが選ぶ" : "第1試合スロット＋負けたチームが選ぶ"}</small></summary><div class="in">
-      <div class="seg"><span class="h4">減点の倍率</span>${[1, 2, 3, 5, 10].map(x => `<button class="chip" data-mmult="${x}" aria-pressed="${mt.cfg.mult === x}">×${x}</button>`).join("")}<input type="number" id="mMult" min="0.1" step="0.1" value="${mt.cfg.mult}" style="width:90px" aria-label="倍率"><button class="btn sm" id="mMultGo">この倍率にする</button></div>
+  const settings = `<details class="box" ${mOpen.set ? "open" : ""} data-mopen="set"><summary>試合の設定<small>1対戦${m.g.length}試合 ・ 倍率 ×${mt.cfg.mult} ・ ${mt.cfg.bet ? `賭け ${mBetRange(mt)}（配当${mt.cfg.betOdds}倍）` : "賭けなし"} ・ ${mt.cfg.rule === "winner" ? "ルールはチームが選ぶ" : "ルール固定"} ・ ${mt.cfg.stage === "slotAll" ? "全試合スロット" : mt.cfg.stage === "gold" ? "ステージはチームが選ぶ" : "第1試合スロット＋負けたチームが選ぶ"}</small></summary><div class="in">
+      ${mt.cfg.games === undefined ? `<p class="error">受付（Code.gs）が古いため、試合数と賭けの範囲を変えられません。新しい Code.gs に貼り替え、「デプロイを管理」→「新バージョン」で公開し直してください。</p>` : `<div class="seg"><span class="h4">1対戦の試合数</span>${[1, 2, 3, 4].map(n => `<button class="chip" data-mgames="${n}" aria-pressed="${mt.cfg.games === n}" ${mt.m.some(MT.started) && mt.cfg.games !== n ? "disabled" : ""}>${n}試合</button>`).join("")}<span class="hint">全${mt.m.length}対戦 × ${mt.cfg.games}試合 ＝ ${mt.m.length * mt.cfg.games}試合</span></div>
+      <p class="hint">${mt.m.some(MT.started) ? "始まった対戦があるため、変えられません。" : "最初の対戦を始める前に決めてください。始めたあとは変えられません。"}${mt.cfg.games < 4 ? "4ルールのうち、選んだルール（固定のときは順番の上から）だけを行います。" : ""}</p>`}
+      <div class="seg"><span class="h4">減点の倍率</span>${[1, 2, 3, 5, 10].map(x => `<button class="chip" data-mmult="${x}" aria-pressed="${mt.cfg.mult === x}">×${x}</button>`).join("")}<input type="number" id="mMult" min="0.1" step="0.1" value="${esc(mEdit.mult ?? mt.cfg.mult)}" style="width:90px" aria-label="倍率"><button class="btn sm" id="mMultGo">この倍率にする</button></div>
       <p class="hint">倍率は、これから確定する試合から使われます（確定済みの試合の減点は変わりません。変えたいときは「修正する」で入れ直してください）。</p>
+      ${mt.cfg.bet === undefined ? `<p class="error">受付（Code.gs）が古いため、賭けを使えません。新しい Code.gs に貼り替え、「デプロイを管理」→「新バージョン」で公開し直してください。</p>` : `<div class="seg"><span class="h4">賭け</span><button class="chip" data-mbon="1" aria-pressed="${!!mt.cfg.bet}">あり</button><button class="chip" data-mbon="0" aria-pressed="${!mt.cfg.bet}">なし</button>${mt.cfg.bet ? `<span class="h4">所持Gが少ない側の配当</span>${[1, 1.5, 2, 3].map(o => `<button class="chip" data-mbodds="${o}" aria-pressed="${mt.cfg.betOdds === o}">${o}倍</button>`).join("")}</div><div class="seg"><span class="h4">賭けられる額</span><input type="number" id="mBetMin" min="${MT.BET_UNIT}" step="${MT.BET_UNIT}" value="${esc(mEdit.betMin ?? mBetMin(mt))}" style="width:100px" aria-label="賭けの下限">〜<input type="number" id="mBetMax" min="${MT.BET_UNIT}" step="${MT.BET_UNIT}" value="${esc(mEdit.betMax ?? mt.cfg.betMax)}" style="width:100px" aria-label="賭けの上限">G<button class="btn sm" id="mBetMaxGo">この範囲にする</button>` : ""}</div>${actMsg && (mEdit.betMin != null || mEdit.betMax != null) ? `<p class="error">${esc(actMsg)}</p>` : ""}
+      <p class="hint">1対戦に1回、自チームの勝利に${MT.BET_UNIT}G単位で賭けられます。ステージとルールが決まったあとに受け付け、両チームが出すと同時に公開します。配当は、対戦開始時の所持Gで決まります。</p>`}
       <div class="seg"><span class="h4">ルールの決め方</span><button class="chip" data-mrmode="winner" aria-pressed="${mt.cfg.rule === "winner"}">第1試合は所持Gが多いチーム、以降は勝ったチームが選ぶ</button><button class="chip" data-mrmode="fixed" aria-pressed="${mt.cfg.rule !== "winner"}">下の順番で固定</button></div>
       <div class="seg"><span class="h4">ルールの順番</span><ol class="morder">${(mt.cfg.order || MT.RULES).map((r, j, o) => `<li><span class="n">${j + 1}</span>${rIcon(r)}<b>${esc(r)}</b><button class="btn sm" data-mord="${j}:-1" ${j ? "" : "disabled"} aria-label="${esc(r)}を上へ">↑</button><button class="btn sm" data-mord="${j}:1" ${j < o.length - 1 ? "" : "disabled"} aria-label="${esc(r)}を下へ">↓</button></li>`).join("")}</ol></div>
       <p class="hint">チームが選ぶ設定では、ステージが決まったあとに、この対戦でまだ使っていないルールから選びます（最後の1つは自動）。順番は、固定のときの試合順と、選ぶボタンの並び順に使います。順番やルールの決め方を変えても、ルールが決まった試合はそのままです。</p>
@@ -2598,11 +2733,22 @@ function mBind() {
   document.querySelectorAll("[data-munlive]").forEach(b => b.onclick = () => mact("m_live", { i: b.dataset.munlive, on: "0" }));
   document.querySelectorAll("[data-mrmode]").forEach(b => b.onclick = () => mact("m_cfg", { data: JSON.stringify({ rule: b.dataset.mrmode }) }));
   document.querySelectorAll("[data-mord]").forEach(b => b.onclick = () => { const [j, d] = b.dataset.mord.split(":").map(Number), o = (mt.cfg.order || MT.RULES).slice(); [o[j], o[j + d]] = [o[j + d], o[j]]; mact("m_cfg", { data: JSON.stringify({ order: o }) }) });
+  [["mBetMin", "betMin"], ["mBetMax", "betMax"], ["mMult", "mult"]].forEach(([id, f]) => { if ($(id)) $(id).oninput = () => { mEdit[f] = $(id).value } });
   document.querySelectorAll("[data-mc]").forEach(el => el.oninput = () => { const k = el.dataset.mk; mEdit[k] = mEdit[k] || {}; mEdit[k][el.dataset.mc] = el.value });
   document.querySelectorAll("[data-mok]").forEach(b => b.onclick = () => { const kk = b.dataset.mok, [i, k] = key(kk), e = mEdit[kk] || {};
     if (e.a === undefined || e.b === undefined || e.a === "" || e.b === "") { actMsg = "両チームのカウントを入れてください。"; return render() }
     delete mEdit[kk]; mact("m_result", { i, k2: k, ca: e.a, cb: e.b }) });
   document.querySelectorAll("[data-mfix]").forEach(b => b.onclick = () => { const kk = b.dataset.mfix, [i, k] = key(kk), x = mt.m[i].g[k]; mEdit[kk] = { a: x.ca, b: x.cb }; mact("m_fix", { i, k2: k }) });
+  document.querySelectorAll("[data-mbin]").forEach(el => el.oninput = () => { const [i, k, d] = el.dataset.mbin.split("-"); mEdit["B" + i + "-" + k + d] = el.value });
+  document.querySelectorAll("[data-mbset]").forEach(b => b.onclick = () => { const [i, k, d] = b.dataset.mbset.split("-"), kk = "B" + i + "-" + k + d, n = mEdit[kk];
+    if (n === undefined || n === "") { actMsg = "賭ける額を入れてください（賭けないときは0）。"; return render() }
+    delete mEdit[kk]; mact("m_bet", { i: +i, k2: +k, side: d, amt: n }) });
+  document.querySelectorAll("[data-mbclose]").forEach(b => b.onclick = () => { const [i, k] = key(b.dataset.mbclose); mact("m_betclose", { i, k2: k }) });
+  document.querySelectorAll("[data-mbredo]").forEach(b => b.onclick = () => { const [i, k] = key(b.dataset.mbredo); mact("m_betredo", { i, k2: k }) });
+  document.querySelectorAll("[data-mbon]").forEach(b => b.onclick = () => mact("m_cfg", { data: JSON.stringify({ bet: b.dataset.mbon === "1" }) }));
+  document.querySelectorAll("[data-mbodds]").forEach(b => b.onclick = () => mact("m_cfg", { data: JSON.stringify({ betOdds: +b.dataset.mbodds }) }));
+  if ($("mBetMaxGo")) $("mBetMaxGo").onclick = () => mact("m_cfg", { data: JSON.stringify({ betMin: +$("mBetMin").value, betMax: +$("mBetMax").value }) });
+  document.querySelectorAll("[data-mgames]").forEach(b => b.onclick = () => mact("m_cfg", { data: JSON.stringify({ games: +b.dataset.mgames }) }));
   document.querySelectorAll("[data-mmult]").forEach(b => b.onclick = () => mact("m_cfg", { data: JSON.stringify({ mult: +b.dataset.mmult }) }));
   if ($("mMultGo")) $("mMultGo").onclick = () => mact("m_cfg", { data: JSON.stringify({ mult: +$("mMult").value }) });
   document.querySelectorAll("[data-mstage]").forEach(b => b.onclick = () => mact("m_cfg", { data: JSON.stringify({ stage: b.dataset.mstage }) }));
@@ -2675,12 +2821,50 @@ function leaderMatchHTML(v, me) {
   const list = mine.map(([m, i]) => {
     const st = mStatus(mt, m, i), side = m.a === me ? "a" : "b", op = m.a === me ? m.b : m.a;
     return `<li class="lvm ${st.k}"><div class="lvmh"><b>${mNo(m, i)}</b><span>vs ${mChip(v, op)}</span><em>${esc(m.room)}</em><small>${MT.started(m) ? `${mWins(m, side)}勝 ${mWins(m, side === "a" ? "b" : "a")}敗${mDedOf(m, side) ? ` ・ −${pt(mDedOf(m, side))}G` : ""}` : ""} ${st.t === "次に配信" ? "" : st.t}</small></div>
-      <ol class="lvg">${m.g.map((x, k) => `<li><span class="gn">第${k + 1}試合</span><b>${x.rule ? rIcon(x.rule) + esc(x.rule) : '<span class="hint">ルール未定</span>'}</b><span class="gs">${x.stage && !mSpinning(x) ? esc(x.stage) : '<span class="hint">ステージ未定</span>'}</span><span class="gw">${x.done ? (x.win === side ? '<b class="w">勝ち</b>' : `<b class="l">負け −${pt(x.ded)}G</b>`) : ""}</span></li>`).join("")}</ol></li>`;
+      <ol class="lvg">${m.g.map((x, k) => `<li><span class="gn">第${k + 1}試合</span><b>${x.rule ? rIcon(x.rule) + esc(x.rule) : '<span class="hint">ルール未定</span>'}</b><span class="gs">${x.stage && !mSpinning(x) ? esc(x.stage) : '<span class="hint">ステージ未定</span>'}</span><span class="gw">${x.done ? (x.win === side ? '<b class="w">勝ち</b>' : `<b class="l">負け −${pt(x.ded)}G</b>`) : ""}</span>${lvBetLine(v, m, k, side)}</li>`).join("")}</ol></li>`;
   }).join("");
-  return `${turn}${rturn}<section class="panel"><div class="panel-head"><h2>対戦予定</h2><span class="hint">減点の倍率 ×${mt.cfg.mult}</span></div><ul class="lvms">${list}</ul>
-    <p class="hint">負けた試合では「勝ったチームが進めたカウント × ${mt.cfg.mult}」がポイントから引かれます。${mt.cfg.stage === "slotAll" ? "ステージは毎試合スロットで決まります。" : `ステージは、第1試合が${mt.cfg.stage === "gold" ? "所持Gの少ないチームの選択" : "スロット"}、第2試合からは前の試合で負けたチームの選択です。`}${mt.cfg.rule === "winner" ? `ルールは、第1試合は所持Gが多いチーム、第2試合からは前の試合で勝ったチームが選びます${mt.cfg.stage === "slotAll" ? "" : "（ステージが決まったあと）"}。` : `ルールの順番：${(mt.cfg.order || MT.RULES).join("→")}。`}選ぶ番になると、この画面の上に出ます。</p></section>`;
+  return `${turn}${rturn}${lvBetHTML(v, me)}${lvBetBoard(v, me)}<section class="panel"><div class="panel-head"><h2>対戦予定</h2><span class="hint">減点の倍率 ×${mt.cfg.mult}</span></div><ul class="lvms">${list}</ul>
+    <p class="hint">負けた試合では「勝ったチームが進めたカウント × ${mt.cfg.mult}」がポイントから引かれます。${mt.cfg.stage === "slotAll" ? "ステージは毎試合スロットで決まります。" : `ステージは、第1試合が${mt.cfg.stage === "gold" ? "所持Gの少ないチームの選択" : "スロット"}、第2試合からは前の試合で負けたチームの選択です。`}${mt.cfg.rule === "winner" ? `ルールは、第1試合は所持Gが多いチーム、第2試合からは前の試合で勝ったチームが選びます${mt.cfg.stage === "slotAll" ? "" : "（ステージが決まったあと）"}。` : `ルールの順番：${(mt.cfg.order || MT.RULES).slice(0, mt.cfg.games || 4).join("→")}。`}選ぶ番になると、この画面の上に出ます。</p>${mt.cfg.bet ? `<p class="hint">賭け：1対戦に1回、自チームの勝利に${mBetRange(mt)}を賭けられます。勝てば賭けた額（対戦開始時の所持Gが少ない側は${mt.cfg.betOdds}倍）が増え、負ければ賭けた額を失います。負けた試合の減点は別に引かれます。</p>` : ""}</section>`;
 }
 let lvPickMsg = "", lvPickOk = false;
+const lvBet = {};   // 入力中の賭けの額
+/* その対戦で賭けを使った試合（なければ -1） */
+const betAt = (m, d) => m.g.findIndex(x => x.bo && x.bet && x.bet[d] > 0);
+/* 対戦予定の各試合：お互いの賭け */
+function lvBetLine(v, m, k, side) {
+  const x = m.g[k], other = side === "a" ? "b" : "a"; if (!x.bo && !(x.done && v.mt.cfg.bet)) return "";
+  const one = d => { const b = x.bet && x.bo ? x.bet[d] || 0 : 0; return b ? `<b>${pt(b)}G</b>${x.done && x.bd ? `（${mSign(x.bd[d])}G）` : ""}` : "賭けなし" };
+  return `<span class="gb">賭け：あなた ${one(side)} ／ ${esc(mTeam(v, m[other]).name)} ${one(other)}</span>`;
+}
+/* 対戦中：お互いがいくら賭けたか、賭けていないか */
+function lvBetBoard(v, me) {
+  const mt = v.mt; if (!mt.cfg.bet) return "";
+  const i = mt.m.findIndex(m => (m.a === me || m.b === me) && MT.started(m) && !MT.done(m)); if (i < 0) return "";
+  const m = mt.m[i], k = m.g.findIndex(x => !x.done), x = m.g[k], side = m.a === me ? "a" : "b", phase = MT.betPhase({ mt }, m, k);
+  const row = d => {
+    const u = betAt(m, d), b = x.bo && x.bet ? x.bet[d] || 0 : 0, od = x.bod ? x.bod[d] : 1;
+    const past = u >= 0 && u !== k ? `第${u + 1}試合で${pt(m.g[u].bet[d])}Gを賭けて使用済み` : "";
+    const st = x.bo ? b ? pt(b) + "G" : "賭けなし" : past ? "使用済み" : phase ? x.bet && x.bet[d] != null ? "提出済み" : "未提出" : "まだ賭けていません";
+    return `<div class="mbrow"><span>${mChip(v, m[d])}${d === side ? "（あなた）" : ""}</span><b>${st}</b>${b ? `<small>勝てば ＋${pt(b * od)}G${od > 1 ? `（配当${od}倍）` : ""} ／ 負ければ −${pt(b)}G</small>` : past ? `<small>${past}</small>` : ""}</div>`;
+  };
+  return `<section class="panel lvboard"><div class="panel-head"><h2>お互いの賭け</h2><span class="hint">第${i + 1}戦 第${k + 1}試合</span></div><div class="mbet">${row(side)}${row(side === "a" ? "b" : "a")}${phase ? `<p class="hint">賭けた額は、両チームが出すと同時に表示されます。</p>` : ""}</div></section>`;
+}
+function lvBetHTML(v, me) {
+  const mt = v.mt; let i = -1, k = -1, d = "";
+  mt.m.forEach((m, mi) => { const s = m.a === me ? "a" : m.b === me ? "b" : ""; if (s) m.g.forEach((x, g) => { if (i < 0 && !mSpinning(x) && MT.betPhase({ mt }, m, g)) { i = mi; k = g; d = s } }) });
+  if (i < 0) return "";
+  const m = mt.m[i], x = m.g[k], opp = m.a === me ? m.b : m.a, key = i + "-" + k, od = MT.betOdds({ mt }, m, d), sent = x.bet ? x.bet[d] : null;
+  const top = `<p>第${i + 1}戦 vs ${mChip(v, opp)} の <b>第${k + 1}試合</b>（${esc(x.rule)}・${esc(x.stage)}）</p>`;
+  if (MT.betUsed(m, k, d)) return `<section class="panel lvturn lvbet"><div class="panel-head"><h2>賭けの受付中</h2></div>${top}<p class="hint">あなたのチームは、この対戦の賭けを使用済みです。相手チームの提出を待っています。</p></section>`;
+  const max = mt.cfg.betMax, min = mBetMin(mt), a0 = Math.min(max, lvBet[key] ?? sent ?? 0), a = a0 > 0 ? Math.max(min, a0) : 0;
+  return `<section class="panel lvturn lvbet"><div class="panel-head"><h2>賭けますか？</h2></div>${top}
+    <p>自チームの勝利に賭けられます（<b>${mBetRange(mt)}、この対戦で1回だけ</b>）。${od > 1 ? `所持Gが少ないため、<b>配当は${od}倍</b>です。` : ""}</p>
+    <div class="amt">${[-100, -MT.BET_UNIT].map(n => `<button class="btn" data-lvbd="${n}" ${a <= 0 ? "disabled" : ""}>−${-n}</button>`).join("")}<b>${pt(a)}G</b>${[MT.BET_UNIT, 100].map(n => `<button class="btn" data-lvbd="${n}" ${a >= max ? "disabled" : ""}>＋${n}</button>`).join("")}</div>
+    <div class="ctrl">${[...new Set([0, min, Math.max(min, Math.floor(max / 2 / MT.BET_UNIT) * MT.BET_UNIT), max])].map(n => `<button class="btn sm" data-lvbs="${n}">${n ? pt(n) + "G" : "賭けない"}</button>`).join("")}</div>
+    ${a ? `<p>勝てば <b>＋${pt(a * od)}G</b> ／ 負ければ <b>−${pt(a)}G</b>（試合の減点は別）</p>` : `<p class="hint">0Gのまま出すと「賭けなし」${k < m.g.length - 1 ? "になり、次の試合以降で使えます" : "になります（この対戦の最後の試合です）"}。</p>`}
+    <div class="ctrl"><button class="bidgo" id="lvBetGo" data-mk="${key}" data-amt="${a}" ${sent === a ? "disabled" : ""}>${sent === a ? "提出済み" : a ? `${pt(a)}Gを賭ける` : "賭けないで提出する"}</button></div>
+    ${sent != null ? `<p class="hint">「${sent ? pt(sent) + "G" : "賭けない"}」で提出済みです。相手チームが出すまでは変えられます。</p>` : `<p class="hint">相手には、両チームが出したあとに同時に公開されます。</p>`}${lvPickMsg && !lvPickOk ? `<p class="error">${esc(lvPickMsg)}</p>` : ""}</section>`;
+}
 function lvPickGrid(v, i, k) {
   const m = v.mt.m[i], opts = MT.options({ mt: v.mt }, m, k), sel = mSel["L" + i + "-" + k];
   return `<div class="mstages">${v.mt.cfg.pool.map(s => { const ok = opts.includes(s);
@@ -2688,6 +2872,18 @@ function lvPickGrid(v, i, k) {
     <div class="ctrl"><button class="bidgo" id="lvPickGo" data-mk="${i}-${k}" ${sel ? "" : "disabled"}>${sel ? `「${esc(sel)}」に決定` : "ステージを選んでください"}</button></div>`;
 }
 function bindLeaderMatch() {
+  const bg = $("lvBetGo");
+  if (bg) {
+    const kk = bg.dataset.mk, cur = +bg.dataset.amt, max = V.mt.cfg.betMax, min = mBetMin(V.mt), put = n => { lvBet[kk] = n <= 0 ? 0 : n < min ? (n < cur && cur <= min ? 0 : min) : Math.min(max, n); render() };
+    document.querySelectorAll("[data-lvbd]").forEach(b => b.onclick = () => put(cur + +b.dataset.lvbd));
+    document.querySelectorAll("[data-lvbs]").forEach(b => b.onclick = () => put(+b.dataset.lvbs));
+    bg.onclick = async () => {
+      const [i, k] = kk.split("-").map(Number); bg.disabled = true;
+      try { const b = await call({ action: "lbet", t: TOKEN, i, k2: k, amt: cur }); if (b.s) applyServer(b); lvPickOk = !!b.ok; lvPickMsg = b.ok ? "" : (b.msg || "賭けを出せませんでした。"); if (b.ok) delete lvBet[kk] }
+      catch (e) { lvPickOk = false; lvPickMsg = "通信できませんでした。もう一度押してください。" }
+      lastV = V ? V.v : lastV; render(); pollSoon(500);
+    };
+  }
   document.querySelectorAll("[data-lvpick]").forEach(b => b.onclick = () => { mSel["L" + b.dataset.mk] = b.dataset.lvpick; render() });
   if ($("lvPickGo")) $("lvPickGo").onclick = async () => {
     const mk = $("lvPickGo").dataset.mk, [i, k] = mk.split("-").map(Number), stage = mSel["L" + mk];
