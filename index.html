@@ -469,6 +469,24 @@
   .tchip { white-space: nowrap }
   .bcard .bn { font-size: 13px }
   @media (max-width: 520px) { .minnote { display: block; margin-left: 0 } .price-row { padding: 10px; grid-template-columns: minmax(0,1fr) } .cd { text-align: left } .bar { margin-left: 0 } .cd .v.manual { font-size: 14px } }
+  /* 観客画面（3チーム以上・横幅900px以上）：スクロールせずに、全チームの残りGと獲得武器まで見せる */
+  body.watch.fit main { padding-bottom: 0 } body.watch.fit { overflow-x: hidden }
+  .wfit { display: grid; gap: 12px; padding: 12px 0 }
+  .wfit .panel { padding: 10px 14px } .wfit .panel-head { margin-bottom: 6px } .wfit .panel-head h2 { font-size: 18px }
+  .wfit .batch { grid-template-columns: repeat(var(--bn), minmax(0,1fr)); gap: 8px }
+  body.watch .wfit .bcard { grid-template-columns: 56px minmax(0,1fr); padding: 7px 9px; column-gap: 9px }
+  body.watch .wfit .bcard .bimg { width: 56px; height: 56px } body.watch .wfit .bcard .bimg img { width: 50px; height: 50px }
+  .wfit .bcard .bt { display: none }
+  .wmid { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px } .wmid.two { grid-template-columns: minmax(0,1fr) 300px }
+  .wfit .lot-top { padding: 7px 16px } .wfit .lot-empty { padding: 16px } .wfit .lot-body { padding: 12px 16px; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); align-items: center }
+  body.watch .wfit .lot-w { grid-template-columns: 112px minmax(0,1fr) } body.watch .wfit .lot-w .big { width: 112px; height: 112px }
+  .wfit .lot-w h2 { font-size: 26px } .wfit .price .v { font-size: 46px } .wfit .cd .v { font-size: 42px } .wfit .cd .v.manual { font-size: 15px } .wfit .bar { width: 120px }
+  .wbids { position: relative; min-height: 120px } .wbids .in { position: absolute; inset: 10px 14px; overflow: hidden; display: grid; grid-template-rows: auto minmax(0,1fr) } .wbids .bids { max-height: none; align-content: start }
+  .wfit .teams { grid-template-columns: repeat(var(--tn), minmax(0,1fr)); gap: 12px }
+  .wfit .team h3 { padding: 6px 14px } .wfit .tstat { padding: 6px 14px 2px } .wfit .items { padding: 4px 14px 9px; gap: 4px }
+  .wfit.many .team h3 { font-size: 14px; padding: 4px 12px } .wfit.many .tstat { padding: 4px 12px 0 } .wfit.many .tstat .lft { font-size: 21px } .wfit.many .tstat .mx { display: none }
+  .wfit.many .items { padding: 3px 12px 7px; gap: 2px } .wfit.many .items li { font-size: 12.5px } .wfit.many .items li img, .wfit.many .items li .noimg, .wfit.many .items li.empty::before { width: 24px; height: 24px }
+  .wfit .fingrid { max-height: none }
 </style>
 </head>
 <body>
@@ -1400,6 +1418,7 @@ function hero(eb, title, sub) { $("heroEyebrow").textContent = eb; $("heroTitle"
 function render() {
   document.body.className = MODE;
   if (MODE === "leader") return renderLeader();
+  if (MODE === "watch") unfit();
   if (MODE === "watch") return V && V.mt && V.mt.show && V.mt.show !== "auction" ? renderWatchMatch() : renderWatch();
   if (A.run && !V && !isRemote()) setV(localV());
   if (A.tab !== "setup" && !A.run) A.tab = "setup";
@@ -1755,7 +1774,7 @@ function runDrawAnim() {
       el.innerHTML = `<img src="${IMG.w[n]}" alt="">`; bn.textContent = n; bt.textContent = wOf(n).t; em.textContent = pt(randMin());
     }, 80);
   });
-  setTimeout(() => { if (animKey === myKey) { animKey = ""; animRound = 0 } }, 1100 + reels.length * 550 + 300);
+  setTimeout(() => { if (animKey === myKey) { animKey = ""; animRound = 0 } if (MODE === "watch") fitWatch() }, 1100 + reels.length * 550 + 300);
 }
 
 function teamsHTML(v, me = -1) {
@@ -1940,11 +1959,32 @@ function renderResult() {
 }
 
 /* ---------- 観客用（配信用） ---------- */
+/* 観客画面を画面の高さに収める：入りきらないときだけ、全体を少しずつ縮める */
+const FIT_W = 900;
+function fitWatch() {
+  const app = $("app"), box = app.querySelector(".wfit"); if (!box) return;
+  const top = document.querySelector(".site-head").getBoundingClientRect().height;
+  for (let z = 1; z >= 0.4; z -= 0.02) {
+    app.style.zoom = z; app.style.maxWidth = Math.max(1240, Math.min(innerWidth, 1240 * z)) / z + "px";
+    if (box.getBoundingClientRect().height <= innerHeight - top - 1 && document.documentElement.scrollHeight <= innerHeight) break;
+  }
+}
+function unfit() { const a = $("app"); a.style.zoom = ""; a.style.maxWidth = "" }
+if (MODE === "watch") { let rt = 0; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 120) }) }
 function renderWatch() {
   $("headActions").innerHTML = connHTML();
   $("brand").querySelector("small").textContent = "WEAPON AUCTION ・ LIVE";
   const v = V;
   if (!v) { $("app").innerHTML = `<div class="lot" style="margin-top:20px"><div class="lot-empty"><b>まもなく開始します</b>${conn.err ? esc(conn.err) : "受付に接続しています…"}</div></div>`; return }
+  if (v.teams.length >= 3 && innerWidth >= FIT_W) {
+    const n = v.teams.length, bids = showLot(v) && !v.fin;
+    document.body.classList.add("fit");
+    $("app").innerHTML = `<div class="wfit ${n > 4 ? "many" : ""}" style="--tn:${n > 4 ? Math.ceil(n / 2) : n};--bn:${Math.min(8, Math.max(1, (v.batch || []).length))}">
+      ${v.fin ? "" : `<section class="panel drawbox"><div class="panel-head"><h2>${v.round ? `第${v.round}回の抽選` : "抽選"}</h2><span class="hint">${drawNote(v)}</span></div>${batchHTML(v, false)}</section>`}
+      <div class="wmid ${bids ? "two" : ""}">${v.fin ? finHTML(v) : lotHTML(v)}${bids ? `<div class="panel wbids"><div class="in"><span class="h4">入札履歴</span>${bidsHTML(v)}</div></div>` : ""}</div>
+      <section class="teams" aria-label="チーム">${teamsHTML(v)}</section></div>`;
+    fitWatch(); flashPrice = false; runDrawAnim(); tick(); return;
+  }
   $("app").innerHTML = `
     <section class="panel drawbox" style="margin-top:20px"><div class="panel-head"><h2>${v.round ? `第${v.round}回の抽選` : "抽選"}</h2><span class="hint">${drawNote(v)}</span></div>${batchHTML(v, false)}</section>
     <div class="board" style="margin-top:20px">
